@@ -4,13 +4,21 @@
 # This script builds and deploys the FastAPI backend with Rust solver to Google Cloud Run
 #
 # CHANGE LOG:
-# 2025-12-11: Updated requirements.txt to redis>=7.0.0 for Redis 8.X (Cloud) support
-#             redis-py 7.x supports Redis 8.0-8.2 with built-in RediSearch/JSON
-#             Updated Cloud Run config to use Redis Cloud secret (redis-cloud-url)
-#             Added USE_REDIS_CLOUD=true and REDISEARCH_ENABLED=true env vars
-#             Fixed import: index_definition (not indexDefinition) for redis-py 7.x
-#             Fixed SSL config: let redis.from_url() handle SSL automatically for rediss://
-#             Added --no-cache to docker build to force rebuild with fixes
+# 2025-12-11: CRITICAL ARCHITECTURAL FIX - Resolved Cloud Run revision collision
+#             ROOT CAUSE: Using :latest tag caused identical YAML, Cloud Run reused failed revisions
+#             SOLUTION: Use image digests instead of :latest to force new revision creation
+#
+#             Changes made:
+#             - Get image digest after docker push (Step 4.5)
+#             - Use IMAGE_DIGEST in YAML instead of IMAGE_TAG (:latest)
+#             - Add failed revision cleanup before deployment (Step 5.5)
+#             - Update requirements.txt: redis>=6.0 -> redis>=7.0.0 (Redis 8.X support)
+#             - Fix import: index_definition (lowercase) for redis-py 7.x compatibility
+#             - Configure Redis Cloud secret integration (redis-cloud-url)
+#             - Simplify SSL: let redis.from_url() auto-handle rediss:// protocol
+#             - Add --no-cache to docker build for clean rebuilds
+#
+#             This ensures every deployment creates a NEW revision, preventing stuck deployments.
 
 set -e
 
@@ -58,6 +66,11 @@ docker build --no-cache -t ${IMAGE_TAG} -f Dockerfile .
 echo "⬆️ Pushing image to Artifact Registry..."
 docker push ${IMAGE_TAG}
 
+# Step 4.5: Get image digest to force new Cloud Run revision
+echo "📋 Getting image digest..."
+IMAGE_DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ${IMAGE_TAG})
+echo "✅ Image digest: ${IMAGE_DIGEST}"
+
 # Step 5: Create Cloud Run service YAML config
 echo "🔧 Creating Cloud Run deployment configuration..."
 cat > cloud-run-backend.yaml <<EOF
@@ -81,7 +94,7 @@ spec:
       containerConcurrency: 80
       timeoutSeconds: 300
       containers:
-      - image: ${IMAGE_TAG}
+      - image: ${IMAGE_DIGEST}
         ports:
         - name: http1
           containerPort: 8080
@@ -109,6 +122,29 @@ spec:
             cpu: '4'
             memory: 8Gi
 EOF
+
+# Step 5.5: Clean up failed revisions if any exist
+echo "🧹 Checking for failed revisions..."
+FAILED_REVISIONS=$(gcloud run revisions list \
+    --service=${SERVICE_NAME} \
+    --region=${REGION} \
+    --project=${PROJECT_ID} \
+    --filter="status.conditions.status:False" \
+    --format="value(metadata.name)" \
+    2>/dev/null || echo "")
+
+if [ -n "$FAILED_REVISIONS" ]; then
+    echo "Found failed revisions, cleaning up..."
+    for REVISION in $FAILED_REVISIONS; do
+        echo "  Attempting to delete: $REVISION"
+        gcloud run revisions delete $REVISION \
+            --region=${REGION} \
+            --project=${PROJECT_ID} \
+            --quiet 2>/dev/null || echo "    (Unable to delete $REVISION - may be latest revision)"
+    done
+else
+    echo "✅ No failed revisions to clean up"
+fi
 
 # Step 6: Deploy to Cloud Run
 echo "🚀 Deploying to Cloud Run..."
