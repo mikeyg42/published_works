@@ -28,11 +28,37 @@ class RedisConfig:
     default_ttl: int = 600  # 10 minutes
     compression_threshold: int = 1024  # Compress data larger than 1KB
     
-    # === Maze Cache Settings ===
+    # === Maze Pool Settings (formerly Maze Cache) ===
     maze_cache_ttl: int = 3600  # 1 hour for maze data
     max_cache_entries: int = 1000
     cleanup_interval: int = 3600  # Run cleanup every hour
     maze_cache_enabled: bool = True
+
+    # === RediSearch Settings ===
+    # RediSearch module is required for the maze pool implementation
+    # Enable this if using Redis Stack or Redis Enterprise with RediSearch module
+    redisearch_enabled: bool = field(
+        default_factory=lambda: os.getenv("REDISEARCH_ENABLED", "true").lower() == "true"
+    )
+    redisearch_index_name: str = "maze_pool_idx"
+
+    # === Redis Cloud Configuration ===
+    # For managed Redis (Redis Cloud, AWS ElastiCache, etc.)
+    use_redis_cloud: bool = field(
+        default_factory=lambda: os.getenv("USE_REDIS_CLOUD", "false").lower() == "true"
+    )
+    redis_cloud_host: Optional[str] = field(
+        default_factory=lambda: os.getenv("REDIS_CLOUD_HOST")
+    )
+    redis_cloud_port: int = field(
+        default_factory=lambda: int(os.getenv("REDIS_CLOUD_PORT", "6379"))
+    )
+    redis_cloud_password: Optional[str] = field(
+        default_factory=lambda: os.getenv("REDIS_CLOUD_PASSWORD")
+    )
+    redis_cloud_ssl: bool = field(
+        default_factory=lambda: os.getenv("REDIS_CLOUD_SSL", "true").lower() == "true"
+    )
     
     # === Rate Limiting Settings ===
     rate_limit_enabled: bool = True
@@ -104,6 +130,19 @@ class RedisConfig:
                 2: 1,  # TCP_KEEPINTVL
                 3: 3,  # TCP_KEEPCNT
             }
+
+        # Override redis_url if using Redis Cloud configuration
+        if self.use_redis_cloud and self.redis_cloud_host:
+            protocol = "rediss" if self.redis_cloud_ssl else "redis"
+            if self.redis_cloud_password:
+                self.redis_url = (
+                    f"{protocol}://:{self.redis_cloud_password}@"
+                    f"{self.redis_cloud_host}:{self.redis_cloud_port}/0"
+                )
+            else:
+                self.redis_url = (
+                    f"{protocol}://{self.redis_cloud_host}:{self.redis_cloud_port}/0"
+                )
     
     @classmethod
     def from_env(cls) -> 'RedisConfig':
@@ -161,13 +200,18 @@ class RedisConfig:
     
     def get_pool_config(self) -> Dict[str, Any]:
         """Get connection pool configuration"""
-        return {
+        config = {
             "max_connections": self.max_connections,
             "socket_timeout": self.socket_timeout,
             "socket_connect_timeout": self.socket_connect_timeout,
             "socket_keepalive": self.socket_keepalive,
-            "socket_keepalive_options": self.socket_keepalive_options,
         }
+
+        # Only add socket_keepalive_options if explicitly set
+        if self.socket_keepalive_options is not None:
+            config["socket_keepalive_options"] = self.socket_keepalive_options
+
+        return config
     
     def is_enabled(self) -> bool:
         """Check if Redis should be enabled"""
@@ -180,6 +224,33 @@ class RedisConfig:
     def is_maze_cache_enabled(self) -> bool:
         """Check if maze caching should be enabled"""
         return self.enable_redis and self.maze_cache_enabled
+
+    def is_redisearch_available(self) -> bool:
+        """
+        Check if RediSearch is available.
+        RediSearch is required for the optimized maze pool implementation.
+        """
+        return self.enable_redis and self.redisearch_enabled
+
+    def get_connection_info(self) -> Dict[str, str]:
+        """Get connection information for logging/debugging"""
+        if self.use_redis_cloud and self.redis_cloud_host:
+            return {
+                "type": "redis_cloud",
+                "host": self.redis_cloud_host,
+                "port": str(self.redis_cloud_port),
+                "ssl": str(self.redis_cloud_ssl),
+                "redisearch": str(self.redisearch_enabled)
+            }
+        else:
+            # Parse redis_url to get host/port (sanitize password)
+            url_parts = self.redis_url.replace("redis://", "").replace("rediss://", "").split("@")
+            host_port = url_parts[-1].split("/")[0]
+            return {
+                "type": "local_redis",
+                "endpoint": host_port,
+                "redisearch": str(self.redisearch_enabled)
+            }
 
 
 # Global configuration instance

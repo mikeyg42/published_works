@@ -137,7 +137,8 @@ class OptimizedRedisCache:
             # Step 1: Create Redis client
             logger.info("Step 1: Creating Redis client...")
 
-            # Configure SSL/TLS for Redis Cloud (rediss://)
+            # Configure connection pool
+            # Note: redis.from_url() automatically handles SSL when URL starts with rediss://
             connection_kwargs = {
                 'max_connections': self.config.max_connections,
                 'socket_timeout': self.config.socket_timeout,
@@ -145,13 +146,8 @@ class OptimizedRedisCache:
                 'decode_responses': False  # We handle encoding ourselves
             }
 
-            # Add SSL configuration for secure connections
             if self.config.redis_url.startswith('rediss://'):
-                import ssl
-                connection_kwargs['ssl'] = True
-                connection_kwargs['ssl_cert_reqs'] = ssl.CERT_REQUIRED
-                connection_kwargs['ssl_check_hostname'] = True
-                logger.info("🔒 SSL/TLS enabled for Redis connection")
+                logger.info("🔒 SSL/TLS connection detected (rediss://)")
 
             self.client = await redis.from_url(
                 self.config.redis_url,

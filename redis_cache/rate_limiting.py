@@ -58,7 +58,7 @@ class AdaptiveRateLimiter:
         self.config = config or get_redis_config()
 
         # Get rate limits from configuration
-        self.limits = self.config.get_rate_limits()
+        self.limits = self.config.rate_limits
 
         # Circuit breaker configuration
         self.abuse_threshold = self.config.rate_limit_abuse_threshold

@@ -13,7 +13,7 @@ import redis.asyncio as redis
 from .config import get_redis_config, RedisConfig
 from .client import OptimizedRedisCache
 from .rate_limiting import AdaptiveRateLimiter
-from .maze_cache import MazeCache, create_maze_cache
+from .maze_cache import MazePool, create_maze_pool, MazeCache  # MazeCache is alias for backward compat
 
 logger = logging.getLogger(__name__)
 
@@ -23,11 +23,11 @@ class RedisServices:
     """Container for all Redis-based services"""
     cache: Optional[OptimizedRedisCache] = None
     rate_limiter: Optional[AdaptiveRateLimiter] = None
-    maze_cache: Optional[MazeCache] = None
+    maze_cache: Optional[MazePool] = None  # Now using MazePool (distributed work pool)
     health_monitor_task: Optional[asyncio.Task] = None
     cleanup_task: Optional[asyncio.Task] = None
     is_available: bool = False
-    
+
     def __bool__(self) -> bool:
         """Check if Redis services are available"""
         return self.is_available
@@ -70,12 +70,12 @@ class RedisManager:
                 )
                 logger.info("✅ Rate limiter initialized")
             
-            # Initialize maze cache if enabled
+            # Initialize maze pool if enabled
             if self.config.is_maze_cache_enabled():
-                self.services.maze_cache = await create_maze_cache(
+                self.services.maze_cache = await create_maze_pool(
                     self.services.cache.client
                 )
-                logger.info("✅ Maze cache initialized")
+                logger.info("✅ Maze pool initialized (RediSearch-based)")
             
             # Start background tasks
             await self._start_background_tasks()

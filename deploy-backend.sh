@@ -1,0 +1,157 @@
+#!/bin/bash
+
+# Backend Maze Solver Deployment Script for Google Cloud Run
+# This script builds and deploys the FastAPI backend with Rust solver to Google Cloud Run
+#
+# CHANGE LOG:
+# 2025-12-11: Updated requirements.txt to redis>=7.0.0 for Redis 8.X (Cloud) support
+#             redis-py 7.x supports Redis 8.0-8.2 with built-in RediSearch/JSON
+#             Updated Cloud Run config to use Redis Cloud secret (redis-cloud-url)
+#             Added USE_REDIS_CLOUD=true and REDISEARCH_ENABLED=true env vars
+#             Fixed import: index_definition (not indexDefinition) for redis-py 7.x
+#             Fixed SSL config: let redis.from_url() handle SSL automatically for rediss://
+#             Added --no-cache to docker build to force rebuild with fixes
+
+set -e
+
+PROJECT_ID="${PROJECT_ID:-resume-page-430800}"
+REGION="${REGION:-us-central1}"
+SERVICE_NAME="${SERVICE_NAME:-maze-solver-backend}"
+IMAGE_NAME="maze-solver-backend"
+ARTIFACT_REGISTRY_LOCATION="${REGION}"
+REPOSITORY_NAME="maze-solver"
+
+echo "🚀 Starting Backend Maze Solver Deployment"
+echo "Project ID: ${PROJECT_ID}"
+echo "Region: ${REGION}"
+echo "Service: ${SERVICE_NAME}"
+echo "Repository: ${REPOSITORY_NAME}"
+
+# Step 1: Enable required APIs
+echo "🔧 Enabling required Google Cloud APIs..."
+gcloud services enable \
+    run.googleapis.com \
+    cloudbuild.googleapis.com \
+    artifactregistry.googleapis.com \
+    --project=${PROJECT_ID}
+
+# Step 2: Create Artifact Registry repository if it doesn't exist
+echo "📦 Setting up Artifact Registry..."
+gcloud artifacts repositories describe ${REPOSITORY_NAME} \
+    --location=${ARTIFACT_REGISTRY_LOCATION} \
+    --project=${PROJECT_ID} 2>/dev/null || \
+gcloud artifacts repositories create ${REPOSITORY_NAME} \
+    --repository-format=docker \
+    --location=${ARTIFACT_REGISTRY_LOCATION} \
+    --description="Maze solver application images" \
+    --project=${PROJECT_ID}
+
+# Configure Docker to use Artifact Registry
+gcloud auth configure-docker ${ARTIFACT_REGISTRY_LOCATION}-docker.pkg.dev --quiet
+
+# Step 3: Build Docker image
+IMAGE_TAG="${ARTIFACT_REGISTRY_LOCATION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY_NAME}/${IMAGE_NAME}:latest"
+echo "🏗️ Building Docker image: ${IMAGE_TAG}"
+docker build --no-cache -t ${IMAGE_TAG} -f Dockerfile .
+
+# Step 4: Push to Artifact Registry
+echo "⬆️ Pushing image to Artifact Registry..."
+docker push ${IMAGE_TAG}
+
+# Step 5: Create Cloud Run service YAML config
+echo "🔧 Creating Cloud Run deployment configuration..."
+cat > cloud-run-backend.yaml <<EOF
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: ${SERVICE_NAME}
+  annotations:
+    run.googleapis.com/ingress: all
+    run.googleapis.com/launch-stage: BETA
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: '0'
+        autoscaling.knative.dev/maxScale: '10'
+        run.googleapis.com/cpu-throttling: 'false'
+        run.googleapis.com/execution-environment: gen2
+        run.googleapis.com/startup-cpu-boost: 'true'
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 300
+      containers:
+      - image: ${IMAGE_TAG}
+        ports:
+        - name: http1
+          containerPort: 8080
+        env:
+        - name: ENVIRONMENT
+          value: production
+        - name: CORS_ORIGINS
+          value: https://michaelglendinning.com,https://www.michaelglendinning.com
+        - name: CPU_LIMIT
+          value: '8'
+        - name: USE_REDIS_CLOUD
+          value: 'true'
+        - name: REDISEARCH_ENABLED
+          value: 'true'
+        - name: REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: redis-cloud-url
+              key: latest
+        resources:
+          limits:
+            cpu: '8'
+            memory: 16Gi
+          requests:
+            cpu: '4'
+            memory: 8Gi
+EOF
+
+# Step 6: Deploy to Cloud Run
+echo "🚀 Deploying to Cloud Run..."
+gcloud run services replace cloud-run-backend.yaml \
+    --region=${REGION} \
+    --project=${PROJECT_ID} \
+    --platform=managed
+
+# Step 7: Allow unauthenticated access
+echo "🔓 Setting up access permissions..."
+gcloud run services add-iam-policy-binding ${SERVICE_NAME} \
+    --region=${REGION} \
+    --project=${PROJECT_ID} \
+    --member="allUsers" \
+    --role="roles/run.invoker"
+
+# Step 8: Get service URL
+echo "✅ Deployment complete!"
+SERVICE_URL=$(gcloud run services describe ${SERVICE_NAME} \
+    --region=${REGION} \
+    --project=${PROJECT_ID} \
+    --format="value(status.url)")
+
+echo ""
+echo "🎉 Backend Maze Solver deployed successfully!"
+echo "Service URL: ${SERVICE_URL}"
+echo ""
+echo "Test endpoints:"
+echo "Health check: ${SERVICE_URL}/health"
+echo "WebSocket: ${SERVICE_URL}/api/maze-solver (wss://)"
+echo "REST API: ${SERVICE_URL}/api/rest/maze-solver (POST)"
+echo ""
+echo "📋 Deployment Configuration:"
+echo "- CPU: 4-8 cores"
+echo "- Memory: 8-16 GB"
+echo "- Timeout: 300 seconds (5 minutes)"
+echo "- Auto-scaling: 0-10 instances"
+echo "- Concurrency: 80 requests per instance"
+echo "- Startup CPU boost: enabled"
+echo ""
+echo "⚠️ Note: Redis is currently configured for localhost."
+echo "For production, consider deploying Redis to Cloud Memorystore:"
+echo "gcloud redis instances create maze-solver-redis --size=1 --region=${REGION}"
+
+# Clean up temp file
+rm -f cloud-run-backend.yaml

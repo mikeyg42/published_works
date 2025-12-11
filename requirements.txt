@@ -1,6 +1,6 @@
 fastapi>=0.115
 uvicorn[standard]>=0.18
-redis>=6.0
+redis>=7.0.0
 websockets>=10
 networkx>=3.0
 numpy>=1.23
