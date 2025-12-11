@@ -20,12 +20,23 @@ from pathlib import Path
 from typing import Optional, Dict, Any, List
 import uuid
 
-# ========== REDIS IMPORTS - SIMPLIFIED ==========
-# TODO: Re-enable Redis caching later - for now just focus on basic functionality
+# ========== REDIS IMPORTS ==========
+from redis_cache import (
+    setup_redis,
+    teardown_redis,
+    get_redis_health,
+    create_rate_limit_middleware,
+    create_cache_headers_middleware,
+    create_redis_health_middleware,
+    CacheQueryRequest,
+    CacheQueryResponse,
+    CacheStatsResponse,
+)
 
-# ========== BACKEND IMPORTS - NON-REDIS ONLY ==========
+# ========== BACKEND IMPORTS ==========
 from backend.config import settings  # App config (NO Redis settings)
 from backend.solver.maze_solver import MazeSolver
+from backend.utils.maze_generator import generate_maze
 from backend.models import (
     # These are backend-specific models only
     MazeSolveRequest,
@@ -66,7 +77,7 @@ async def lifespan(app: FastAPI):
         app.state.maze_cache = redis_services.maze_cache
         
         # Log Redis status
-        if redis_services.is_healthy:
+        if redis_services.is_available:
             logger.info("✅ Redis services initialized successfully")
         else:
             logger.warning("⚠️ Redis unavailable - running in degraded mode")
@@ -186,6 +197,66 @@ async def log_requests(request, call_next):
     response.headers["X-Process-Time"] = f"{duration:.3f}"
     
     return response
+
+# ========== BACKEND COORDINATION ==========
+
+async def call_rust_gpu_renderer(
+    session_id: str,
+    maze_data: dict,
+    solution_data: list,
+    width: int = 1920,
+    height: int = 1080
+) -> Optional[Dict[str, Any]]:
+    """
+    Call Rust GPU renderer to generate frames for the solved maze.
+
+    Args:
+        session_id: Unique session identifier
+        maze_data: Full maze data structure
+        solution_data: Solution paths from solver
+        width: Render width in pixels
+        height: Render height in pixels
+
+    Returns:
+        Dict with task_id and stream_url, or None if renderer unavailable
+    """
+    rust_url = "http://localhost:3030/render"
+    timeout_seconds = 10.0
+
+    try:
+        async with httpx.AsyncClient() as client:
+            logger.info(f"Calling Rust GPU renderer for session {session_id}")
+
+            response = await client.post(
+                rust_url,
+                json={
+                    "session_id": session_id,
+                    "maze_data": maze_data,
+                    "solution_paths": solution_data,
+                    "width": width,
+                    "height": height,
+                    "samples": 512  # Lower samples for faster rendering
+                },
+                timeout=timeout_seconds
+            )
+
+            if response.status_code == 200:
+                result = response.json()
+                logger.info(f"Rust renderer accepted task: {result.get('task_id')}")
+                return result
+            else:
+                logger.error(f"Rust renderer returned status {response.status_code}")
+                return None
+
+    except httpx.ConnectError:
+        logger.warning("Rust GPU renderer unavailable (connection refused)")
+        return None
+    except httpx.TimeoutException:
+        logger.warning(f"Rust GPU renderer timeout after {timeout_seconds}s")
+        return None
+    except Exception as e:
+        logger.error(f"Error calling Rust GPU renderer: {e}")
+        return None
 
 # ========== API ROUTES ==========
 
@@ -314,13 +385,42 @@ async def get_cache_stats():
 async def solve_maze(request: MazeSolveRequest):
     """
     Solve a maze with the DFS algorithm.
+    If components are empty, generates a new maze first.
     Optionally caches the solution if Redis is available.
     """
     try:
         # Generate session ID if not provided
         if not request.session_id:
             request.session_id = f"solve_{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}"
-        
+
+        # Initialize raw_generator_output (may be populated if generating new maze)
+        raw_generator_output = None
+
+        # Generate maze if components are empty
+        if not request.components or len(request.components) == 0:
+            logger.info(f"Components empty, generating new maze for session {request.session_id}")
+
+            # Use canvas dimensions if provided, otherwise use dimensions to calculate
+            canvas_width = request.canvas_width or (request.dimensions.get('cols', 20) * 50)
+            canvas_height = request.canvas_height or (request.dimensions.get('rows', 15) * 50)
+
+            try:
+                maze_data = await generate_maze(canvas_width, canvas_height)
+                logger.info(f"✅ Maze generated with {len(maze_data.get('components', []))} components")
+
+                # Store raw generator output
+                raw_generator_output = maze_data
+
+                # Update request with generated maze data
+                request.components = maze_data.get('components', [])
+                request.dimensions = maze_data.get('dimensions', request.dimensions)
+            except Exception as e:
+                logger.error(f"Maze generation failed: {e}")
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Maze generation failed: {str(e)}"
+                )
+
         # Solve the maze
         solver_data = request.dict()
         result = await app.state.maze_solver.solve_maze(
@@ -328,7 +428,39 @@ async def solve_maze(request: MazeSolveRequest):
             websocket=None,
             direct=True
         )
-        
+
+        # Extract solution paths from result
+        solution_paths = result.get("data", [])
+
+        # Extract dimensions - handle both formats from generator
+        dimensions = request.dimensions
+
+        # If dimensions has rows/cols, use them directly
+        if 'rows' in dimensions and 'cols' in dimensions:
+            rows = int(dimensions['rows'])
+            cols = int(dimensions['cols'])
+        else:
+            # Otherwise, infer from components (adjacency list)
+            # Parse hex IDs like "hex_5_3" to find max row and col
+            max_row = 0
+            max_col = 0
+            for component in request.components:
+                for hex_id in component.keys():
+                    # hex_id format: "hex_ROW_COL"
+                    parts = hex_id.split('_')
+                    if len(parts) == 3 and parts[0] == 'hex':
+                        try:
+                            row = int(parts[1])
+                            col = int(parts[2])
+                            max_row = max(max_row, row)
+                            max_col = max(max_col, col)
+                        except ValueError:
+                            pass
+            rows = max_row + 1  # +1 because rows are 0-indexed
+            cols = max_col + 1
+
+        logger.info(f"✅ Solved maze: {len(solution_paths)} paths, {rows}x{cols}, {len(request.components)} components")
+
         # Try to cache if Redis is available
         if app.state.maze_cache and app.state.cache:
             try:
@@ -338,21 +470,32 @@ async def solve_maze(request: MazeSolveRequest):
                     "user_agent": "",
                     "accept_language": "",
                 }
-                
+
+                maze_structure = {
+                    "components": request.components,
+                    "dimensions": {"rows": rows, "cols": cols},  # Use extracted rows/cols, not raw dimensions
+                    "session_id": request.session_id
+                }
+
                 await app.state.maze_cache.cache_maze(
                     session_id=request.session_id,
-                    maze_data=solver_data,
-                    solutions=result.get("data", []),
+                    maze_data=maze_structure,
+                    solutions=solution_paths,
                     request_info=request_info
                 )
                 logger.info(f"Cached solution for session {request.session_id}")
             except Exception as e:
                 # Caching failure shouldn't break the response
                 logger.warning(f"Failed to cache solution: {e}")
-        
+
         return MazeSolveResponse(
             session_id=request.session_id,
-            data=result.get("data", [])
+            solution_paths=solution_paths,
+            components=request.components,
+            rows=rows,
+            cols=cols,
+            raw_generator_output=raw_generator_output,
+            solve_time_ms=result.get("solve_time_ms")
         )
         
     except Exception as e:
@@ -363,33 +506,90 @@ async def solve_maze(request: MazeSolveRequest):
         )
 
 
-@router.websocket("/api/websocket/maze-solver")
+@router.websocket("/api/maze-solver")
 async def websocket_maze_solver(websocket: WebSocket):
-    """WebSocket endpoint for real-time maze solving"""
+    """WebSocket endpoint for real-time maze solving with GPU renderer coordination"""
     await websocket.accept()
     logger.info(f"WebSocket connection established")
 
     try:
         while True:
-            # Receive maze data
-            data = await websocket.receive_json()
+            # Receive request from frontend (canvas dimensions, no maze data yet)
+            request = await websocket.receive_json()
 
             # Generate session ID
-            session_id = data.get('session_id', f"ws_{int(time.time() * 1000)}")
+            session_id = request.get('session_id', f"ws_{int(time.time() * 1000)}")
+            logger.info(f"Processing maze for session: {session_id}")
 
-            # Solve maze with WebSocket for real-time updates
-            await app.state.maze_solver.solve_maze(
-                data,
+            # Extract canvas dimensions
+            canvas_width = request.get('canvas_width', 800)
+            canvas_height = request.get('canvas_height', 600)
+
+            # Step 1: Generate maze using TypeScript generator
+            try:
+                logger.info(f"Generating maze: {canvas_width}x{canvas_height}")
+                maze_data = await generate_maze(canvas_width, canvas_height)
+                logger.info(f"✅ Maze generated with {len(maze_data.get('components', []))} components")
+            except Exception as e:
+                logger.error(f"Maze generation failed: {e}")
+                await websocket.send_json({
+                    "type": "generation_error",
+                    "error": str(e),
+                    "session_id": session_id
+                })
+                continue
+
+            # Add session_id to maze_data for solver
+            maze_data['session_id'] = session_id
+
+            # Step 2: Solve maze with WebSocket for real-time updates
+            result = await app.state.maze_solver.solve_maze(
+                maze_data,
                 websocket=websocket,
                 direct=False
             )
+
+            # If maze was solved successfully, coordinate with Rust GPU renderer
+            if result and result.get("type") == "websocket_handled":
+                logger.info(f"Maze solved, coordinating with GPU renderer...")
+
+                # Call Rust GPU renderer
+                render_result = await call_rust_gpu_renderer(
+                    session_id=session_id,
+                    maze_data=result.get("maze_data", {}),
+                    solution_data=result.get("solution_data", []),
+                    width=1920,
+                    height=1080
+                )
+
+                if render_result:
+                    # Notify frontend that rendering started
+                    await websocket.send_json({
+                        "type": "rendering_started",
+                        "session_id": session_id,
+                        "task_id": render_result.get("task_id"),
+                        "stream_url": "ws://localhost:3030/stream",
+                        "message": "GPU rendering started - connect to stream for frames"
+                    })
+                    logger.info(f"GPU rendering initiated for session {session_id}")
+                else:
+                    # Rust renderer unavailable - send warning but continue
+                    await websocket.send_json({
+                        "type": "rendering_unavailable",
+                        "session_id": session_id,
+                        "message": "GPU renderer unavailable - maze solved but no animation"
+                    })
+                    logger.warning(f"GPU renderer unavailable for session {session_id}")
 
     except WebSocketDisconnect:
         logger.info("WebSocket disconnected")
     except Exception as e:
         logger.error(f"WebSocket error: {e}")
-        await websocket.send_json({"error": str(e)})
-        await websocket.close()
+        try:
+            await websocket.send_json({"error": str(e)})
+            await websocket.close()
+        except:
+            pass  # WebSocket already closed
 
 
 @router.websocket("/api/maze-solver-simple")
