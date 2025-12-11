@@ -118,13 +118,6 @@ class OptimizedRedisCache:
         self._circuit_open = False
         self._half_open_calls = 0
 
-        # Connection pool configuration with retry
-        retry_config = Retry(ExponentialBackoff(cap=10, base=0.5), 3)
-        self.pool_config = {
-            **self.config.get_pool_config(),
-            "retry": retry_config,
-        }
-
         self.pool: Optional[redis.ConnectionPool] = None
         self.client: Optional[redis.Redis] = None
         self._health_check_task: Optional[asyncio.Task] = None
@@ -140,31 +133,52 @@ class OptimizedRedisCache:
         if self.client:
             return
 
-        self.pool = redis.ConnectionPool.from_url(
-            self.config.redis_url,
-            **self.pool_config
-        )
-
-        self.client = redis.Redis(
-            connection_pool=self.pool,
-            decode_responses=False  # We handle encoding ourselves
-        )
-
-        # Verify connection and reset circuit breaker
         try:
+            # Step 1: Create Redis client
+            logger.info("Step 1: Creating Redis client...")
+
+            # Configure SSL/TLS for Redis Cloud (rediss://)
+            connection_kwargs = {
+                'max_connections': self.config.max_connections,
+                'socket_timeout': self.config.socket_timeout,
+                'socket_connect_timeout': self.config.socket_connect_timeout,
+                'decode_responses': False  # We handle encoding ourselves
+            }
+
+            # Add SSL configuration for secure connections
+            if self.config.redis_url.startswith('rediss://'):
+                import ssl
+                connection_kwargs['ssl'] = True
+                connection_kwargs['ssl_cert_reqs'] = ssl.CERT_REQUIRED
+                connection_kwargs['ssl_check_hostname'] = True
+                logger.info("🔒 SSL/TLS enabled for Redis connection")
+
+            self.client = await redis.from_url(
+                self.config.redis_url,
+                **connection_kwargs
+            )
+            logger.info("✅ Step 1 complete: Redis client created")
+
+            # Step 2: Test connection
+            logger.info("Step 2: Testing connection with ping...")
             await self.client.ping()
             self._reset_circuit_breaker()
+            logger.info("✅ Step 2 complete: Connection verified")
 
-            # Register Lua scripts
+            # Step 3: Register Lua scripts
+            logger.info("Step 3: Registering Lua scripts...")
             await self._register_lua_scripts()
+            logger.info("✅ Step 3 complete: Lua scripts registered")
 
             logger.info(f"Redis connection established to {self.config.redis_url}")
 
-            # Start background health monitoring
+            # Step 4: Start background health monitoring
+            logger.info("Step 4: Starting health monitor...")
             self._health_check_task = asyncio.create_task(self._health_monitor())
+            logger.info("✅ Step 4 complete: Health monitor started")
 
         except Exception as e:
-            logger.error(f"Failed to connect to Redis: {e}")
+            logger.error(f"❌ Failed during Redis initialization: {e}")
             self._handle_circuit_failure()
             raise
 
