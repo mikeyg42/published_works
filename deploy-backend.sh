@@ -4,6 +4,13 @@
 # This script builds and deploys the FastAPI backend with Rust solver to Google Cloud Run
 #
 # CHANGE LOG:
+# 2025-12-14: Redis Cloud Production Configuration
+#             - Configure redis-cloud-url secret with full connection string
+#             - Connection string: redis://default:PASSWORD@HOST:PORT/0 (non-SSL)
+#             - Enable REDISEARCH_ENABLED=true for RediSearch module
+#             - Verified connection: Redis 8.2.1 with RediSearch and RedisJSON modules
+#             - Successfully deployed with maze pool and rate limiting features
+#
 # 2025-12-11: CRITICAL ARCHITECTURAL FIX - Resolved Cloud Run revision collision
 #             ROOT CAUSE: Using :latest tag caused identical YAML, Cloud Run reused failed revisions
 #             SOLUTION: Use image digests instead of :latest to force new revision creation
@@ -14,8 +21,6 @@
 #             - Add failed revision cleanup before deployment (Step 5.5)
 #             - Update requirements.txt: redis>=6.0 -> redis>=7.0.0 (Redis 8.X support)
 #             - Fix import: index_definition (lowercase) for redis-py 7.x compatibility
-#             - Configure Redis Cloud secret integration (redis-cloud-url)
-#             - Simplify SSL: let redis.from_url() auto-handle rediss:// protocol
 #             - Add --no-cache to docker build for clean rebuilds
 #
 #             This ensures every deployment creates a NEW revision, preventing stuck deployments.
@@ -105,8 +110,6 @@ spec:
           value: https://michaelglendinning.com,https://www.michaelglendinning.com
         - name: CPU_LIMIT
           value: '8'
-        - name: USE_REDIS_CLOUD
-          value: 'true'
         - name: REDISEARCH_ENABLED
           value: 'true'
         - name: REDIS_URL
@@ -185,9 +188,9 @@ echo "- Auto-scaling: 0-10 instances"
 echo "- Concurrency: 80 requests per instance"
 echo "- Startup CPU boost: enabled"
 echo ""
-echo "⚠️ Note: Redis is currently configured for localhost."
-echo "For production, consider deploying Redis to Cloud Memorystore:"
-echo "gcloud redis instances create maze-solver-redis --size=1 --region=${REGION}"
+echo "✅ Redis Cloud configured with RediSearch enabled"
+echo "   Host: redis-15212.c124.us-central1-1.gce.cloud.redislabs.com:15212"
+echo "   Modules: RediSearch, RedisJSON"
 
 # Clean up temp file
 rm -f cloud-run-backend.yaml

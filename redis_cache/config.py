@@ -33,6 +33,7 @@ class RedisConfig:
     max_cache_entries: int = 1000
     cleanup_interval: int = 3600  # Run cleanup every hour
     maze_cache_enabled: bool = True
+    cache_exclusion_min_age_seconds: int = 600  # 10 minutes - how old a maze must be before reuse for same device
 
     # === RediSearch Settings ===
     # RediSearch module is required for the maze pool implementation
@@ -52,6 +53,9 @@ class RedisConfig:
     )
     redis_cloud_port: int = field(
         default_factory=lambda: int(os.getenv("REDIS_CLOUD_PORT", "6379"))
+    )
+    redis_cloud_username: Optional[str] = field(
+        default_factory=lambda: os.getenv("REDIS_CLOUD_USERNAME", "default")
     )
     redis_cloud_password: Optional[str] = field(
         default_factory=lambda: os.getenv("REDIS_CLOUD_PASSWORD")
@@ -135,8 +139,10 @@ class RedisConfig:
         if self.use_redis_cloud and self.redis_cloud_host:
             protocol = "rediss" if self.redis_cloud_ssl else "redis"
             if self.redis_cloud_password:
+                # Include username if provided (default is "default")
+                username = self.redis_cloud_username if self.redis_cloud_username else "default"
                 self.redis_url = (
-                    f"{protocol}://:{self.redis_cloud_password}@"
+                    f"{protocol}://{username}:{self.redis_cloud_password}@"
                     f"{self.redis_cloud_host}:{self.redis_cloud_port}/0"
                 )
             else:
@@ -179,6 +185,7 @@ class RedisConfig:
             max_cache_entries=int(os.getenv("MAX_CACHE_ENTRIES", "1000")),
             cleanup_interval=int(os.getenv("CACHE_CLEANUP_INTERVAL", "3600")),
             maze_cache_enabled=os.getenv("MAZE_CACHE_ENABLED", "true").lower() == "true",
+            cache_exclusion_min_age_seconds=int(os.getenv("CACHE_EXCLUSION_MIN_AGE_SECONDS", "600")),
             
             rate_limit_enabled=os.getenv("RATE_LIMIT_ENABLED", "true").lower() == "true",
             rate_limit_abuse_threshold=int(os.getenv("RATE_LIMIT_ABUSE_THRESHOLD", "3")),
