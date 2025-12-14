@@ -29,7 +29,7 @@ class RedisConfig:
     compression_threshold: int = 1024  # Compress data larger than 1KB
     
     # === Maze Pool Settings (formerly Maze Cache) ===
-    maze_cache_ttl: int = 3600  # 1 hour for maze data
+    maze_cache_ttl: int = 604800  # 1 week (7 days) for maze data
     max_cache_entries: int = 1000
     cleanup_interval: int = 3600  # Run cleanup every hour
     maze_cache_enabled: bool = True
@@ -181,7 +181,7 @@ class RedisConfig:
             default_ttl=int(os.getenv("CACHE_TTL", "600")),
             compression_threshold=int(os.getenv("COMPRESSION_THRESHOLD", "1024")),
             
-            maze_cache_ttl=int(os.getenv("MAZE_CACHE_TTL", "3600")),
+            maze_cache_ttl=int(os.getenv("MAZE_CACHE_TTL", "604800")),
             max_cache_entries=int(os.getenv("MAX_CACHE_ENTRIES", "1000")),
             cleanup_interval=int(os.getenv("CACHE_CLEANUP_INTERVAL", "3600")),
             maze_cache_enabled=os.getenv("MAZE_CACHE_ENABLED", "true").lower() == "true",
