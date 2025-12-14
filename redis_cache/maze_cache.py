@@ -7,6 +7,18 @@ Key changes from original:
 2. Uses RediSearch for multi-field range queries
 3. Single indexed query replaces multiple SCAN operations
 4. Atomic pop operation (find + delete in one transaction)
+
+CRITICAL: Maze Access Control
+The pool enforces a two-phase access control to prevent device self-reuse:
+1. Embargo Period (default 10 min after creation):
+   - NO device (regardless of fingerprint) can query the maze
+   - Prevents immediate reuse by anyone
+2. After Embargo:
+   - Only devices with DIFFERENT fingerprints can query
+   - Device that created the maze can NEVER get it back
+3. Device Fingerprint:
+   - Based on IP + Accept-Language (NOT User-Agent)
+   - Browser changes don't affect device identity
 """
 
 import hashlib
@@ -20,6 +32,8 @@ import redis.asyncio as redis
 from redis.commands.search.field import NumericField, TagField
 from redis.commands.search.index_definition import IndexDefinition, IndexType
 from redis.commands.search.query import Query
+
+from .config import RedisConfig, get_redis_config
 
 logger = logging.getLogger(__name__)
 
@@ -132,15 +146,17 @@ class HexagonMath:
 class MazePool:
     """
     Maze pool using RediSearch for efficient multi-field queries.
-    
+
     Key improvements over original MazeCache:
     - O(log n) queries instead of O(n) SCAN operations
     - Single query replaces scan + filter + metadata fetch
     - Atomic pop operation prevents race conditions
     """
 
-    def __init__(self, redis_client: redis.Redis):
+    def __init__(self, redis_client: redis.Redis, config: Optional[RedisConfig] = None):
         self.redis = redis_client
+        self._config = config or get_redis_config()
+        self._min_age_seconds = self._config.cache_exclusion_min_age_seconds
         self._index_created = False
 
     async def ensure_index(self) -> None:
@@ -186,13 +202,17 @@ class MazePool:
             raise
 
     def _generate_device_hash(self, request_info: Dict[str, str]) -> str:
-        """Generate stable device identifier"""
-        device_string = ":".join([
-            request_info.get('ip', 'unknown'),
-            request_info.get('user_agent', '')[:50],
-            request_info.get('accept_language', '')[:20]
-        ])
-        return hashlib.sha256(device_string.encode()).hexdigest()[:16]
+        """
+        Device-stable hash for cache exclusion.
+        - Do NOT include User-Agent (browser changes shouldn't change identity).
+        - Only use stable-ish signals: IP + Accept-Language (+ optional client header)
+        """
+        ip = request_info.get("ip") or "unknown"
+        accept_language = request_info.get("accept_language") or "unknown"
+        # Optional: extra bit from client header, if present
+        device_fp = request_info.get("device_fingerprint") or ""
+        fingerprint = f"{ip}:{accept_language}:{device_fp}"
+        return hashlib.sha256(fingerprint.encode()).hexdigest()[:16]
 
     def _calculate_canvas_range(self, rows: int, cols: int, padding: int) -> CanvasRange:
         """Calculate the range of canvas sizes this maze can support"""
@@ -220,9 +240,14 @@ class MazePool:
             dimensions = maze_data.get('dimensions', {})
             rows = dimensions.get('rows', 0)
             cols = dimensions.get('cols', 0)
-            
+
             if rows <= 0 or cols <= 0:
                 logger.warning(f"Invalid maze dimensions: {rows}x{cols}")
+                return False
+
+            # Only cache mazes with non-empty solutions
+            if not solutions or len(solutions) == 0 or all(len(path) == 0 for path in solutions):
+                logger.warning(f"Refusing to cache maze {session_id} with no valid solution paths")
                 return False
             
             padding = BASE_PADDING + (hash(session_id) % (2 * PADDING_VARIANCE + 1)) - PADDING_VARIANCE
@@ -287,18 +312,27 @@ class MazePool:
         target_width: int,
         target_height: int,
         request_info: Dict[str, str],
-        min_age_seconds: int = 60
+        min_age_seconds: Optional[int] = None
     ) -> Optional[Tuple[Dict[str, Any], List[List[str]], float]]:
         """
         Find and remove a compatible maze from the pool.
-        
+
         Returns (maze_data, solutions, optimal_hex_radius) or None if no match found.
-        
+
         This is an atomic "pop" operation - the maze is removed from the pool
         once retrieved, preventing duplicate consumption.
+
+        Enforces embargo period and device exclusion:
+        - Embargo period (default 10 min): NO ONE can query the maze
+        - After embargo: Only devices with DIFFERENT fingerprints can query
+        - Matching fingerprint: NEVER can query their own maze
         """
         await self.ensure_index()
-        
+
+        # Use instance config default if not specified
+        if min_age_seconds is None:
+            min_age_seconds = self._min_age_seconds
+
         device_hash = self._generate_device_hash(request_info)
         max_created_at = time.time() - min_age_seconds
         
@@ -318,8 +352,13 @@ class MazePool:
                 f"@created_at:[-inf {max_created_at}]"
             )
             
-            query = Query(query_str).sort_by("created_at", asc=False).paging(0, 1)
-            
+            query = (
+                Query(query_str)
+                .sort_by("created_at", asc=False)
+                .paging(0, 1)
+                .dialect(2)
+            )
+
             result = await self.redis.ft(MAZE_INDEX).search(query)
             
             if not result.docs:
@@ -369,7 +408,7 @@ class MazePool:
         """Get pool statistics"""
         try:
             # Count total pooled mazes
-            query = Query("*").paging(0, 0)  # Just get count
+            query = Query("*").paging(0, 0).dialect(2)  # Just get count
             result = await self.redis.ft(MAZE_INDEX).search(query)
 
             return {
@@ -389,7 +428,7 @@ class MazePool:
         try:
             cutoff_time = time.time() - max_age_seconds
             query_str = f"@created_at:[-inf {cutoff_time}]"
-            query = Query(query_str).paging(0, 1000)  # Batch delete
+            query = Query(query_str).paging(0, 1000).dialect(2)  # Batch delete
 
             result = await self.redis.ft(MAZE_INDEX).search(query)
 
@@ -445,6 +484,11 @@ class MazePool:
         Use pop_compatible_maze() instead for proper producer-consumer semantics.
 
         Returns list of (metadata, optimal_hex_radius, quality_score) tuples.
+
+        Enforces embargo period and device exclusion:
+        - Embargo period (default 10 min): NO ONE can query the maze
+        - After embargo: Only devices with DIFFERENT fingerprints can query
+        - Matching fingerprint: NEVER can query their own maze
         """
         logger.warning(
             "find_compatible_mazes() is deprecated and defeats the pool pattern. "
@@ -454,17 +498,27 @@ class MazePool:
         await self.ensure_index()
         device_hash = self._generate_device_hash(request_info)
 
+        # Enforce embargo period - no one can get mazes younger than this
+        max_created_at = time.time() - self._min_age_seconds
+
         try:
             # Build RediSearch query (similar to pop, but don't delete)
+            # CRITICAL: Both device exclusion AND embargo period must be enforced
             query_str = (
                 f"@min_width:[-inf {target_width}] "
                 f"@max_width:[{target_width} +inf] "
                 f"@min_height:[-inf {target_height}] "
                 f"@max_height:[{target_height} +inf] "
-                f"-@device_hash:{{{device_hash}}}"
+                f"-@device_hash:{{{device_hash}}} "
+                f"@created_at:[-inf {max_created_at}]"
             )
 
-            query = Query(query_str).sort_by("created_at", asc=False).paging(0, max_results)
+            query = (
+                Query(query_str)
+                .sort_by("created_at", asc=False)
+                .paging(0, max_results)
+                .dialect(2)
+            )
             result = await self.redis.ft(MAZE_INDEX).search(query)
 
             compatible = []
@@ -543,7 +597,8 @@ class MazePool:
 
 async def create_maze_pool(redis_client: redis.Redis) -> MazePool:
     """Factory function to create a MazePool instance"""
-    pool = MazePool(redis_client)
+    config = get_redis_config()
+    pool = MazePool(redis_client, config=config)
     await pool.ensure_index()
     return pool
 
