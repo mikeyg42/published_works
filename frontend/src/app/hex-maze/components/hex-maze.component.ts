@@ -8,13 +8,17 @@ import {
   AfterViewInit,
   NgZone,
   Inject,
-  Injector
+  Injector,
+  PLATFORM_ID
 } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { MainAnimationGPU } from '../services/main_animation_gpu';
-import { Subscription, fromEvent } from 'rxjs';
+import { HttpClient } from '@angular/common/http';
+import { Subscription, fromEvent, firstValueFrom } from 'rxjs';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
+import { ImageDisplayManager } from '../services/image-display-manager';
+import { NetworkLoggerService } from '../services/network-logger.service';
+import { environment } from '../../../environments/environment';
 
 @Component({
   selector: 'app-hex-maze',
@@ -39,15 +43,11 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
   private height: number = 0;
   private lastWindowSize: { width: number; height: number } = { width: 0, height: 0 };
 
-  // Maze data will come from backend via WebSocket
+  // Maze data will come from backend via REST API
   private mazeData: any = null;
 
-  // Animation and session management
+  // Session management
   private sessionId: string | null = null;
-  private animationWs: WebSocket | null = null;
-  private isProcessingFrame = false;
-  private frameBuffer: Blob[] = [];
-  private maxBufferSize = 5; // Buffer up to 5 frames
 
   private animationFrameId: number | null = null;
 
@@ -55,43 +55,90 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
   private resizeTimeout: any = null;
   private resizeSubscription?: Subscription;
 
-  // Main animation controller
-  private mazeAnimator: MainAnimationGPU | null = null;
+  // Image display manager for server-rendered frames
+  private imageDisplay: ImageDisplayManager | null = null;
+
+  // Frame counter for logging
+  private frameCounter: number = 0;
+
+  // Device fingerprint for cache exclusion
+  private deviceFingerprint: string = '';
 
   constructor(
     private ngZone: NgZone,
-    private injector: Injector
-  ) {}
+    private injector: Injector,
+    private imageDisplayManager: ImageDisplayManager,
+    private networkLogger: NetworkLoggerService,
+    private http: HttpClient,
+    @Inject(PLATFORM_ID) private platformId: Object
+  ) {
+    // Generate device fingerprint on construction
+    this.deviceFingerprint = this.generateDeviceFingerprint();
+  }
+
+  /**
+   * Generate a simple device fingerprint for cache exclusion.
+   * Uses stable browser properties (not User-Agent).
+   */
+  private generateDeviceFingerprint(): string {
+    if (!isPlatformBrowser(this.platformId)) {
+      return 'ssr-client';
+    }
+
+    const components = [
+      navigator.language || 'unknown',
+      screen.width + 'x' + screen.height,
+      screen.colorDepth,
+      new Date().getTimezoneOffset(),
+      navigator.hardwareConcurrency || 0
+    ];
+
+    // Simple hash function
+    const str = components.join('|');
+    let hash = 0;
+    for (let i = 0; i < str.length; i++) {
+      const char = str.charCodeAt(i);
+      hash = ((hash << 5) - hash) + char;
+      hash = hash & hash; // Convert to 32bit integer
+    }
+    return 'fp_' + Math.abs(hash).toString(36);
+  }
 
   ngOnInit(): void {
-
     this.initialize3DVisualizer();
-    
-    // Subscribe to window resize events
-    this.resizeSubscription = fromEvent(window, 'resize')
-      .pipe(
-        debounceTime(500),
-        distinctUntilChanged()
-      )
-      .subscribe(() => {
-        if (!this.isGenerating && this.hasWindowSizeSignificantlyChanged()) {
-          this.handleWindowResize();
-        }
-      });
+
+    // Subscribe to window resize events (browser only)
+    if (isPlatformBrowser(this.platformId)) {
+      this.resizeSubscription = fromEvent(window, 'resize')
+        .pipe(
+          debounceTime(500),
+          distinctUntilChanged()
+        )
+        .subscribe(() => {
+          if (!this.isGenerating && this.hasWindowSizeSignificantlyChanged()) {
+            this.handleWindowResize();
+          }
+        });
+    }
   }
 
 
   ngAfterViewInit(): void {
-    
-    // Store initial window size
-    this.lastWindowSize = {
-      width: window.innerWidth,
-      height: window.innerHeight
-    };
+    // Store initial window size (browser only)
+    if (isPlatformBrowser(this.platformId)) {
+      this.lastWindowSize = {
+        width: window.innerWidth,
+        height: window.innerHeight
+      };
+    }
   }
   showWebGPUError(msg: string) {
-    // You can use Angular Material Snackbar, a modal, or just set a variable for the template
-    alert('WebGPU Error: ' + msg);
+    if (isPlatformBrowser(this.platformId)) {
+      // You can use Angular Material Snackbar, a modal, or just set a variable for the template
+      alert('WebGPU Error: ' + msg);
+    } else {
+      console.error('WebGPU Error:', msg);
+    }
   }
   ngOnDestroy(): void {
     if (this.animationFrameId !== null) {
@@ -103,59 +150,53 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.resizeSubscription) {
       this.resizeSubscription.unsubscribe();
     }
-    if (this.animationWs) {
-      this.animationWs.close();
-    }
-    // Clear frame buffer
-    this.frameBuffer = [];
-    this.mazeAnimator?.dispose();
+    this.imageDisplay?.dispose();
   }
 
   /**
-   * Initialize the 3D visualizer by creating a new MainAnimation instance
+   * Initialize the image display manager for server-rendered frames
    * CRASH PREVENTION: Prevents duplicate initialization
    */
   async initialize3DVisualizer(): Promise<void> {
     // CRASH PREVENTION: Prevent duplicate initialization
-    if (this.mazeAnimator) {
-      console.warn('3D visualizer already initialized, skipping...');
+    if (this.imageDisplay) {
+      console.warn('Image display already initialized, skipping...');
       return;
     }
-    
+
     const container = this.mazeCanvasRef.nativeElement;
-    
-    // Create MainAnimationGPU instance - supports both GPU and Three.js rendering
-    this.ngZone.runOutsideAngular(() => {
-      this.mazeAnimator = new MainAnimationGPU(
-        container,
-        this.ngZone
-      );
-      
-      // Wait for the underlying SceneManager to finish initialization
-      this.mazeAnimator.initializedPromise.then(() => {
-      this.initialized = this.mazeAnimator?.isInitialized() || false;
-        if (this.initialized) {
+
+    // Initialize ImageDisplayManager for server-rendered frames
+    this.ngZone.runOutsideAngular(async () => {
+      try {
+        this.imageDisplay = this.imageDisplayManager;
+        const success = await this.imageDisplay.initialize(container);
+
+        if (success) {
+          this.initialized = true;
+          console.log('Image display initialized successfully');
           // Now that everything is ready, generate the maze
           this.ngZone.run(() => this.generateNewMaze());
+        } else {
+          throw new Error('Failed to initialize image display');
         }
-      }).catch(error => {
-        console.error('Failed to initialize 3D visualizer:', error);
+      } catch (error) {
+        console.error('Failed to initialize image display:', error);
         // CRASH PREVENTION: Clean up on failure
-        if (this.mazeAnimator) {
-          this.mazeAnimator.dispose();
-          this.mazeAnimator = null;
-    }
-      });
+        if (this.imageDisplay) {
+          this.imageDisplay.dispose();
+          this.imageDisplay = null;
+        }
+      }
     });
   }
 
   /**
    * Generate a new maze.
-   * This method uses the MazeApiService to obtain maze data, converts it,
-   * renders the 3D maze, and then solves it.
+   * This method requests server-side maze generation and rendering.
    */
   async generateNewMaze(): Promise<void> {
-    if (!this.mazeCanvasRef || !this.mazeAnimator) return;
+    if (!this.mazeCanvasRef || !this.imageDisplay) return;
     if (this.isGenerating) {
       console.log('Maze generation already in progress, skipping...');
       return;
@@ -171,14 +212,12 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
       this.width = container.clientWidth;
       this.height = container.clientHeight;
 
-      // Maze generation now handled by backend
-      // Just request maze generation and solution via WebSocket
-
-      console.log('🧩 Step 2: Starting dual WebSocket animation...');
+      // Maze generation handled by backend via REST API (Cloud Run doesn't support WebSocket)
+      console.log('🧩 Step 1: Requesting maze solution via REST API...');
+      this.statusMessage = 'Generating maze and solving...';
       this.isAnimating = true;
-      this.statusMessage = 'Connecting to animation streams...';
-      await this.startDualWebSocketAnimation(); // Connect to both backends
-      console.log('✅ Step 2 complete: Animation streaming started');
+      await this.requestMazeSolutionRest();
+      console.log('✅ REST API request complete');
 
       
     } finally {
@@ -189,204 +228,191 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   /**
-   * Start dual WebSocket animation using stateless backend approach
+   * Request maze solution via REST API (used for Cloud Run)
    */
-  private async startDualWebSocketAnimation(): Promise<void> {
+  private async requestMazeSolutionRest(): Promise<void> {
     try {
       // Generate session ID
       this.sessionId = 'session_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
 
-      // Start WebSocket #1: Maze solving (Backend #1) - this will generate the maze too
-      this.connectToMazeSolver();
-
-      // Start WebSocket #2: Animation streaming (Backend #2)
-      this.connectToAnimationStream();
-
-    } catch (error) {
-      console.error('WebSocket connection error:', error);
-      this.statusMessage = `Connection error: ${error instanceof Error ? error.message : 'Unknown error'}`;
-    }
-  }
-  /**
-   * Connect to Backend #1 for maze solving via WebSocket
-   */
-  private connectToMazeSolver(): void {
-    const wsUrl = 'ws://localhost:8000/api/maze-solver';
-    const ws = new WebSocket(wsUrl);
-
-    ws.onopen = () => {
-      console.log('Connected to maze solver WebSocket');
-      // Request maze generation and solution with device fingerprint
-      ws.send(JSON.stringify({
+      const requestData = {
         session_id: this.sessionId,
         canvas_width: this.width,
         canvas_height: this.height,
-        device_fingerprint: 'frontend_client',
-        user_agent: navigator.userAgent,
-        accept_language: navigator.language
-      }));
-    };
+        device_fingerprint: this.deviceFingerprint,
+        components: [],  // Empty = backend generates maze
+        dimensions: {}   // Backend will calculate
+      };
 
-    ws.onmessage = (event) => {
-      const data = JSON.parse(event.data);
+      // LOG #1: Outgoing REST request to maze solver
+      this.networkLogger.logMazeSolverRequest(
+        this.sessionId || 'unknown',
+        requestData,
+        environment.restUrl,
+        'rest'
+      );
 
-      if (data.type === 'processing_started') {
-        this.statusMessage = 'Generating maze and solving...';
-      } else if (data.type === 'solution') {
-        this.statusMessage = `Found ${data.solution_paths?.length || 0} solution paths`;
-        this.mazeData = data.maze_data; // Store maze data received from backend
-        console.log('Received maze and solution from Backend #1:', data);
+      console.log('📤 Sending maze request (REST):', requestData);
+      console.log('🔑 Device fingerprint:', this.deviceFingerprint);
 
-        // Now create the 3D visualization from backend maze data
-        if (this.mazeAnimator && this.mazeData) {
-          this.mazeAnimator.createMaze(this.mazeData);
-        }
-      } else if (data.type === 'visualization_ready') {
-        this.statusMessage = 'Visualization ready, starting animation stream...';
-        console.log('Visualization ready from Backend #1');
+      // Call REST API with device fingerprint header
+      const headers = {
+        'X-Device-Fingerprint': this.deviceFingerprint,
+        'Accept-Language': navigator.language || 'en-US'
+      };
+      const response = await firstValueFrom(this.http.post<any>(environment.restUrl, requestData, { headers }));
+
+      // LOG #2: Incoming REST response from maze solver
+      this.networkLogger.logMazeSolverResponse(
+        this.sessionId,
+        response,
+        'solution',
+        'rest'
+      );
+
+      console.log('📥 Received maze solution (REST):', response);
+
+      // NEW RESPONSE FORMAT: solution_paths, components, rows, cols
+      this.statusMessage = `Found ${response.solution_paths?.length || 0} solution paths`;
+
+      // Store maze components for rendering
+      this.mazeData = {
+        components: response.components,
+        rows: response.rows,
+        cols: response.cols
+      };
+
+      console.log('✅ Maze data received:', {
+        components: response.components?.length || 0,
+        rows: response.rows,
+        cols: response.cols
+      });
+      console.log('✅ Solutions received:', response.solution_paths);
+
+      if (response.raw_generator_output) {
+        console.log('🔍 Raw generator output:', response.raw_generator_output);
       }
-    };
 
-    ws.onerror = (error) => {
-      console.error('Maze solver WebSocket error:', error);
-      this.statusMessage = 'Failed to connect to maze solver';
-    };
+      // Send to GPU renderer
+      if (environment.useGpuRenderer && response.components && response.solution_paths) {
+        await this.sendToGpuRenderer(
+          { components: response.components, rows: response.rows, cols: response.cols },
+          response.solution_paths
+        );
+      }
 
-    ws.onclose = () => {
-      console.log('Maze solver WebSocket closed');
-    };
+    } catch (error) {
+      console.error('❌ REST API error:', error);
+      this.statusMessage = 'Failed to generate maze';
+    }
+  }
+
+
+  /**
+   * Send maze data to GPU renderer via REST API
+   */
+  private async sendToGpuRenderer(mazeData: any, solutions: any[]): Promise<void> {
+    try {
+      const gpuBaseUrl = environment.gpuRendererUrl;
+      const renderRequest = {
+        session_id: this.sessionId,
+        maze_data: mazeData,
+        solution_paths: solutions,
+        width: this.width,
+        height: this.height,
+        samples: 256
+      };
+
+      // LOG #3: Outgoing REST request to GPU renderer
+      this.networkLogger.logGpuRendererRequest(
+        this.sessionId || 'unknown',
+        renderRequest,
+        `${gpuBaseUrl}/render`
+      );
+
+      console.log('📤 Sending render request to GPU renderer:', renderRequest);
+      this.statusMessage = 'Requesting GPU rendering...';
+
+      const renderResponse = await firstValueFrom(this.http.post<any>(`${gpuBaseUrl}/render`, renderRequest));
+
+      console.log('✅ GPU renderer accepted task:', renderResponse);
+      this.statusMessage = 'Rendering maze...';
+
+      // REST-only mode: Poll for completion instead of WebSocket streaming
+      console.log('🎨 Render task started:', renderResponse.task_id);
+      this.pollRenderStatus(renderResponse.task_id);
+    } catch (error) {
+      console.error('❌ Failed to send to GPU renderer:', error);
+      this.statusMessage = 'GPU renderer request failed';
+    }
   }
 
   /**
-   * Connect to Backend #2 for animation frame streaming via WebSocket
+   * Poll GPU renderer status using REST API (replaces WebSocket streaming)
    */
-  private connectToAnimationStream(): void {
-    const wsUrl = 'ws://localhost:3030/stream';
-    this.animationWs = new WebSocket(wsUrl);
+  private async pollRenderStatus(taskId: string): Promise<void> {
+    const gpuBaseUrl = environment.gpuRendererUrl;
+    const maxPolls = 60; // Poll for up to 60 seconds
+    let pollCount = 0;
 
-    this.animationWs.onopen = () => {
-      console.log('Connected to animation stream WebSocket');
-      // Send session ID to start streaming
-      this.animationWs!.send(JSON.stringify({
-        session_id: this.sessionId
-      }));
-    };
-
-    this.animationWs.onmessage = (event) => {
-      if (event.data instanceof Blob) {
-        // Check if this is a small JSON message (pong) disguised as binary
-        if (event.data.size < 1000) {
-          // Small blobs might be JSON messages sent as binary
-          event.data.text().then(text => {
-            try {
-              const data = JSON.parse(text);
-              if (data.type === 'pong') {
-                console.log('Received pong from animation server');
-              } else if (data.type === 'ping') {
-                this.animationWs!.send(JSON.stringify({ type: 'pong' }));
-              }
-            } catch (e) {
-              // Not JSON, treat as frame data
-              this.frameBuffer.push(event.data);
-              this.manageFrameBuffer();
-            }
-          });
-        } else {
-          // Large blob, definitely a frame
-          this.frameBuffer.push(event.data);
-          this.manageFrameBuffer();
-        }
-      } else {
-        // Text message (ping/pong or status)
-        try {
-          const data = JSON.parse(event.data);
-          if (data.type === 'ping') {
-            this.animationWs!.send(JSON.stringify({ type: 'pong' }));
-          } else if (data.type === 'pong') {
-            console.log('Received pong from animation server');
-          }
-        } catch (e) {
-          console.log('Received non-JSON text from animation server:', event.data);
-        }
-      }
-    };
-
-    this.animationWs.onerror = (error) => {
-      console.error('Animation stream WebSocket error:', error);
-      this.statusMessage = 'Failed to connect to animation stream';
-    };
-
-    this.animationWs.onclose = () => {
-      console.log('Animation stream WebSocket closed');
-      this.isAnimating = false;
-      this.statusMessage = 'Animation stream ended';
-      this.animationWs = null;
-    };
-  }
-
-  /**
-   * Process frames from buffer sequentially
-   */
-  private manageFrameBuffer(): void {
-    // If buffer is too large, remove oldest frame
-    if (this.frameBuffer.length > this.maxBufferSize) {
-      console.log(`Buffer overflow, dropping oldest frame (buffer size: ${this.frameBuffer.length})`);
-      this.frameBuffer.shift();
-    }
-
-    // Start processing if not already processing
-    if (!this.isProcessingFrame) {
-      this.processFrameBuffer();
-    }
-  }
-
-  private async processFrameBuffer(): Promise<void> {
-    if (this.isProcessingFrame || this.frameBuffer.length === 0) {
-      return;
-    }
-
-    this.isProcessingFrame = true;
-
-    while (this.frameBuffer.length > 0) {
-      const frameBlob = this.frameBuffer.shift()!;
-
+    const poll = async () => {
       try {
-        // Create blob URL and display frame
-        const frameUrl = URL.createObjectURL(frameBlob);
-
-        // Update the maze animator with the new frame
-        if (this.mazeAnimator) {
-          await this.mazeAnimator.displayGpuImage(frameUrl);
+        if (pollCount >= maxPolls) {
+          console.warn('⚠️ Render polling timeout');
+          this.statusMessage = 'Render timeout';
+          return;
         }
 
-        // Clean up the blob URL
-        URL.revokeObjectURL(frameUrl);
-      } catch (error) {
-        console.error('Frame processing error:', error);
-        // Continue processing remaining frames despite error
-      }
-    }
+        const statusResponse = await firstValueFrom(this.http.get<any>(`${gpuBaseUrl}/status/${taskId}`));
+        console.log(`📊 Render status (${pollCount}):`, statusResponse);
 
-    this.isProcessingFrame = false;
+        if (statusResponse.status === 'complete') {
+          this.statusMessage = 'Render complete! Fetching image...';
+
+          // Get the final rendered image
+          const imageUrl = `${gpuBaseUrl}/image/${taskId}`;
+          console.log('✅ Fetching final image:', imageUrl);
+
+          // Display the image
+          await this.displayFinalImage(imageUrl);
+
+        } else if (statusResponse.status === 'error') {
+          this.statusMessage = 'Render failed';
+          console.error('❌ Render error:', statusResponse);
+        } else {
+          // Still processing, poll again
+          this.statusMessage = `Rendering... (${statusResponse.status})`;
+          pollCount++;
+          setTimeout(poll, 1000); // Poll every second
+        }
+
+      } catch (error) {
+        console.error('❌ Status poll error:', error);
+        this.statusMessage = 'Status check failed';
+      }
+    };
+
+    poll();
   }
 
   /**
-   * Legacy method - now redirects to buffer processing
+   * Display the final rendered image
    */
-  private async handleAnimationFrame(frameBlob: Blob): Promise<void> {
-    // This method is kept for backward compatibility
-    // All frame handling now goes through the buffer
-    this.frameBuffer.push(frameBlob);
-    if (!this.isProcessingFrame) {
-      this.processFrameBuffer();
-    }
+  private async displayFinalImage(imageUrl: string): Promise<void> {
+    // TODO: Display the image in the UI
+    console.log('🖼️ Final image ready:', imageUrl);
+    this.statusMessage = 'Render complete!';
+    this.isAnimating = false;
   }
-  
+
 
   /**
    * Returns whether the window size has changed significantly.
    */
   private hasWindowSizeSignificantlyChanged(): boolean {
+    if (!isPlatformBrowser(this.platformId)) {
+      return false;
+    }
     const significantDifference = 100; // pixels
     const widthDiff = Math.abs(window.innerWidth - this.lastWindowSize.width);
     const heightDiff = Math.abs(window.innerHeight - this.lastWindowSize.height);
@@ -397,18 +423,21 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
    * Handle window resize by updating the stored size and generating a new maze.
    */
   private handleWindowResize(): void {
-    
+    if (!isPlatformBrowser(this.platformId)) {
+      return;
+    }
+
     // Use ngZone to optimize resize handling
     this.ngZone.runOutsideAngular(() => {
       this.lastWindowSize = {
         width: window.innerWidth,
         height: window.innerHeight
       };
-      
+
       if (this.resizeTimeout) {
         clearTimeout(this.resizeTimeout);
       }
-      
+
       this.resizeTimeout = setTimeout(() => {
         this.ngZone.run(() => {
           this.generateNewMaze();
@@ -422,5 +451,53 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
    */
   onClick(): void {
     this.generateNewMaze();
+  }
+
+  // ========== NETWORK LOGGING HELPERS (for browser console) ==========
+
+  /**
+   * Export all network logs as JSON file
+   * Usage in browser console: document.querySelector('app-hex-maze').exportNetworkLogs()
+   */
+  exportNetworkLogs(): void {
+    this.networkLogger.exportLogs();
+  }
+
+  /**
+   * View network log statistics
+   * Usage in browser console: document.querySelector('app-hex-maze').viewNetworkStats()
+   */
+  viewNetworkStats(): any {
+    const stats = this.networkLogger.getStats();
+    console.table(stats);
+    return stats;
+  }
+
+  /**
+   * View recent network logs
+   * Usage in browser console: document.querySelector('app-hex-maze').viewRecentLogs(10)
+   */
+  viewRecentLogs(count: number = 10): void {
+    this.networkLogger.printRecentLogs(count);
+  }
+
+  /**
+   * Clear all network logs
+   * Usage in browser console: document.querySelector('app-hex-maze').clearNetworkLogs()
+   */
+  clearNetworkLogs(): void {
+    this.networkLogger.clearLogs();
+  }
+
+  /**
+   * Get logs for current session
+   * Usage in browser console: document.querySelector('app-hex-maze').getCurrentSessionLogs()
+   */
+  getCurrentSessionLogs(): any[] {
+    if (!this.sessionId) {
+      console.warn('No active session');
+      return [];
+    }
+    return this.networkLogger.getLogsForSession(this.sessionId);
   }
 }
