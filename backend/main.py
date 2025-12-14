@@ -2,7 +2,7 @@
 Main FastAPI application for Backend Service #1
 Properly integrated with consolidated Redis cache module
 """
-from fastapi import FastAPI, APIRouter, HTTPException
+from fastapi import FastAPI, APIRouter, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.websockets import WebSocket
@@ -53,6 +53,43 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
+
+
+# ========== UTILITY FUNCTIONS ==========
+
+def extract_request_info(http_request: Request, device_fingerprint: Optional[str] = None) -> Dict[str, str]:
+    """
+    Extract request information for Redis cache operations.
+
+    Args:
+        http_request: FastAPI Request object
+        device_fingerprint: Optional device fingerprint from request body/model
+
+    Returns:
+        Dictionary with ip, accept_language, and device_fingerprint
+    """
+    # Extract IP address (handle X-Forwarded-For for proxies)
+    forwarded_for = http_request.headers.get("X-Forwarded-For")
+    if forwarded_for:
+        ip = forwarded_for.split(",")[0].strip()
+    elif http_request.client:
+        ip = http_request.client.host
+    else:
+        ip = "unknown"
+
+    # Extract Accept-Language header
+    accept_language = http_request.headers.get("Accept-Language", "unknown")
+
+    # Extract X-Device-Fingerprint header (fallback to provided value or "default")
+    device_fp = http_request.headers.get("X-Device-Fingerprint")
+    if not device_fp:
+        device_fp = device_fingerprint or "default"
+
+    return {
+        "ip": ip,
+        "accept_language": accept_language,
+        "device_fingerprint": device_fp,
+    }
 
 
 @asynccontextmanager
@@ -273,28 +310,29 @@ async def root():
 async def health_check():
     """Health check endpoint with Redis status"""
     redis_health = await get_redis_health()
-    
-    # Determine overall health
-    if redis_health["overall_health"] == "healthy":
+
+    # Determine overall health based on Redis availability
+    redis_available = redis_health.get("available", False)
+    if redis_available:
         status = "healthy"
-    elif redis_health["redis_connected"]:
-        status = "degraded"
+        redis_status = "healthy"
     else:
         status = "degraded"  # App still works without Redis
-    
+        redis_status = "unavailable"
+
     return HealthCheckResponse(
         status=status,
         timestamp=datetime.datetime.utcnow().isoformat(),
         version=settings.API_VERSION,
         details={
-            "redis": redis_health["overall_health"],
+            "redis": redis_status,
             "maze_solver": "healthy",
         }
     )
 
 
 @router.post("/api/cache/query", response_model=CacheQueryResponse)
-async def query_cache(request: CacheQueryRequest):
+async def query_cache(request: CacheQueryRequest, http_request: Request):
     """
     Query for compatible cached mazes based on canvas dimensions.
     """
@@ -306,15 +344,10 @@ async def query_cache(request: CacheQueryRequest):
             count=0,
             message="Cache service temporarily unavailable"
         )
-    
+
     try:
-        # Create request info for cache query
-        request_info = {
-            "device_fingerprint": request.device_fingerprint,
-            "ip": "query",
-            "user_agent": "",
-            "accept_language": "",
-        }
+        # Extract request info from HTTP headers and request body
+        request_info = extract_request_info(http_request, request.device_fingerprint)
         
         # Query compatible mazes
         compatible_mazes = await app.state.maze_cache.find_compatible_mazes(
@@ -382,7 +415,7 @@ async def get_cache_stats():
 
 @router.post("/api/maze-solver", response_model=MazeSolveResponse)
 @router.post("/api/rest/maze-solver", response_model=MazeSolveResponse)
-async def solve_maze(request: MazeSolveRequest):
+async def solve_maze(request: MazeSolveRequest, http_request: Request):
     """
     Solve a maze with the DFS algorithm.
     If components are empty, generates a new maze first.
@@ -464,12 +497,8 @@ async def solve_maze(request: MazeSolveRequest):
         # Try to cache if Redis is available
         if app.state.maze_cache and app.state.cache:
             try:
-                request_info = {
-                    "device_fingerprint": getattr(request, 'device_fingerprint', 'default'),
-                    "ip": "solver",
-                    "user_agent": "",
-                    "accept_language": "",
-                }
+                # Extract request info from HTTP headers and request body
+                request_info = extract_request_info(http_request, request.device_fingerprint)
 
                 maze_structure = {
                     "components": request.components,
