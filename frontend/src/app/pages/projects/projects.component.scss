@@ -1,7 +1,11 @@
+// ===============================
+// PROJECTS PAGE - IMPRESSIVE SHOWCASE
+// ===============================
+
 .projects-page {
   min-height: 100vh;
   padding: 6rem var(--content-padding) 4rem;
-  max-width: var(--content-max-width);
+  max-width: 1400px;
   margin: 0 auto;
   animation: fadeIn 0.5s ease;
 }
@@ -17,24 +21,31 @@
 .page-header {
   text-align: center;
   margin-bottom: 4rem;
+  position: relative;
+  padding-top: 2rem;
+}
+
+.header-accent {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 120px;
+  height: 4px;
+  background: linear-gradient(
+    90deg,
+    var(--accent-primary) 0%,
+    var(--accent-secondary) 100%
+  );
+  border-radius: 2px;
 }
 
 .page-title {
-  font-size: clamp(2.5rem, 6vw, 3.5rem);
+  font-size: clamp(2.5rem, 6vw, 4rem);
   color: var(--text-color);
   margin-bottom: 1rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-
-  .title-accent {
-    color: var(--accent-primary);
-    font-family: 'JetBrains Mono', monospace;
-    font-weight: 400;
-    font-size: 0.6em;
-    opacity: 0.7;
-  }
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .page-subtitle {
@@ -45,20 +56,224 @@
 }
 
 // ===============================
-// SECTIONS
+// HERO PROJECT SECTION
 // ===============================
-.featured-section,
-.other-section {
+.hero-project {
   margin-bottom: 5rem;
 }
 
-.section-title {
-  font-size: 1.75rem;
+.hero-card {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2rem;
+  background: linear-gradient(
+    135deg,
+    var(--surface-elevated) 0%,
+    rgba(88, 166, 255, 0.05) 100%
+  );
+  border-radius: 24px;
+  padding: 3rem;
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  transition: all 0.4s cubic-bezier(0.23, 1, 0.32, 1);
+  border: 1px solid rgba(88, 166, 255, 0.15);
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 4px;
+    background: linear-gradient(
+      90deg,
+      var(--accent-primary) 0%,
+      var(--accent-secondary) 100%
+    );
+  }
+
+  &:hover {
+    transform: translateY(-4px);
+    box-shadow:
+      0 25px 50px rgba(0, 0, 0, 0.3),
+      0 0 0 1px rgba(88, 166, 255, 0.2);
+
+    .hero-visual .visual-glow {
+      opacity: 0.6;
+    }
+
+    .hero-title {
+      color: var(--accent-primary);
+    }
+  }
+}
+
+.hero-content {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: linear-gradient(135deg, rgba(88, 166, 255, 0.15) 0%, rgba(212, 165, 116, 0.1) 100%);
+  border: 1px solid rgba(88, 166, 255, 0.3);
+  border-radius: 20px;
+  font-size: 0.8rem;
   color: var(--accent-primary);
+  font-family: 'JetBrains Mono', monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  width: fit-content;
+
+  i {
+    color: var(--accent-secondary);
+    font-size: 0.75rem;
+  }
+}
+
+.hero-title {
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  color: var(--text-color);
+  margin: 0;
+  transition: color 0.3s ease;
+  font-weight: 600;
+}
+
+.hero-description {
+  font-size: 1.1rem;
+  color: var(--text-muted);
+  line-height: 1.8;
+  margin: 0;
+}
+
+.hero-tech {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.tech-pill {
+  padding: 0.5rem 1rem;
+  background: rgba(88, 166, 255, 0.08);
+  border: 1px solid rgba(88, 166, 255, 0.2);
+  border-radius: 25px;
+  font-size: 0.85rem;
+  color: var(--accent-primary);
+  font-family: 'JetBrains Mono', monospace;
+  transition: all 0.25s ease;
+
+  &:hover {
+    background: rgba(88, 166, 255, 0.15);
+    border-color: rgba(88, 166, 255, 0.4);
+  }
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+
+.hero-visual {
+  position: relative;
+  display: none;
+
+  .visual-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+
+    .grid-item {
+      aspect-ratio: 1;
+      background: linear-gradient(
+        135deg,
+        rgba(88, 166, 255, 0.1) 0%,
+        rgba(212, 165, 116, 0.05) 100%
+      );
+      border-radius: 12px;
+      border: 1px solid rgba(88, 166, 255, 0.1);
+      animation: gridPulse 4s ease-in-out infinite;
+
+      @for $i from 1 through 6 {
+        &:nth-child(#{$i}) {
+          animation-delay: #{$i * 0.2}s;
+        }
+      }
+    }
+  }
+
+  .visual-glow {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 200px;
+    height: 200px;
+    background: radial-gradient(
+      circle,
+      rgba(88, 166, 255, 0.3) 0%,
+      transparent 70%
+    );
+    opacity: 0.4;
+    transition: opacity 0.4s ease;
+    pointer-events: none;
+  }
+}
+
+@keyframes gridPulse {
+  0%, 100% {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+}
+
+// ===============================
+// SECTIONS
+// ===============================
+.projects-section {
+  margin-bottom: 4rem;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   margin-bottom: 2.5rem;
   padding-bottom: 1rem;
-  border-bottom: 2px solid rgba(88, 166, 255, 0.2);
-  font-family: 'Space Grotesk', sans-serif;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-size: 1.5rem;
+  color: var(--text-color);
+  margin: 0;
+  font-weight: 600;
+
+  .title-line {
+    width: 40px;
+    height: 3px;
+    background: linear-gradient(90deg, var(--accent-primary) 0%, var(--accent-secondary) 100%);
+    border-radius: 2px;
+  }
+}
+
+.project-count {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  font-family: 'JetBrains Mono', monospace;
 }
 
 // ===============================
@@ -67,7 +282,267 @@
 .projects-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 2.5rem;
+  gap: 1.5rem;
+}
+
+// ===============================
+// PROJECT CARDS
+// ===============================
+.project-card {
+  background: var(--surface-elevated);
+  border-radius: 16px;
+  padding: 2rem;
+  position: relative;
+  cursor: pointer;
+  transition: all 0.4s cubic-bezier(0.23, 1, 0.32, 1);
+  border: 1px solid transparent;
+
+  // Left accent bar
+  &::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    background: linear-gradient(
+      180deg,
+      var(--accent-primary) 0%,
+      var(--accent-secondary) 100%
+    );
+    opacity: 0;
+    border-radius: 16px 0 0 16px;
+    transition: opacity 0.3s ease;
+  }
+
+  &:hover {
+    transform: translateY(-4px);
+    border-color: rgba(88, 166, 255, 0.15);
+    box-shadow:
+      0 20px 40px rgba(0, 0, 0, 0.2),
+      0 0 0 1px rgba(88, 166, 255, 0.1);
+
+    &::before {
+      opacity: 1;
+    }
+
+    .card-title {
+      color: var(--accent-primary);
+    }
+
+    .expand-toggle {
+      opacity: 1;
+    }
+  }
+
+  &.expanded {
+    border-color: rgba(88, 166, 255, 0.2);
+
+    &::before {
+      opacity: 1;
+    }
+  }
+}
+
+.card-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.card-number {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  color: var(--accent-primary);
+  opacity: 0.6;
+  letter-spacing: 0.1em;
+}
+
+.card-title {
+  font-size: 1.25rem;
+  color: var(--text-color);
+  margin: 0;
+  transition: color 0.3s ease;
+  font-weight: 600;
+}
+
+.card-description {
+  font-size: 0.95rem;
+  color: var(--text-muted);
+  line-height: 1.6;
+  margin: 0;
+}
+
+.card-tech {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.tech-tag {
+  padding: 0.3rem 0.75rem;
+  background: transparent;
+  border: 1px solid rgba(88, 166, 255, 0.2);
+  border-radius: 20px;
+  font-size: 0.7rem;
+  color: var(--accent-primary);
+  font-family: 'JetBrains Mono', monospace;
+  transition: all 0.25s ease;
+
+  &:hover {
+    background: rgba(88, 166, 255, 0.1);
+    border-color: rgba(88, 166, 255, 0.4);
+  }
+}
+
+.tech-more {
+  padding: 0.3rem 0.75rem;
+  background: rgba(212, 165, 116, 0.1);
+  border: 1px solid rgba(212, 165, 116, 0.25);
+  border-radius: 20px;
+  font-size: 0.7rem;
+  color: var(--accent-secondary);
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.expand-toggle {
+  position: absolute;
+  top: 1.5rem;
+  right: 1.5rem;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(88, 166, 255, 0.08);
+  border: none;
+  border-radius: 8px;
+  color: var(--accent-primary);
+  cursor: pointer;
+  opacity: 0.6;
+  transition: all 0.3s ease;
+
+  &:hover {
+    background: rgba(88, 166, 255, 0.15);
+    opacity: 1;
+  }
+
+  &.active {
+    opacity: 1;
+    background: rgba(88, 166, 255, 0.15);
+  }
+
+  i {
+    font-size: 1rem;
+  }
+}
+
+// ===============================
+// EXPANDED CONTENT
+// ===============================
+.card-expand {
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid rgba(88, 166, 255, 0.1);
+}
+
+.expand-description {
+  font-size: 1rem;
+  color: var(--text-color);
+  line-height: 1.8;
+  margin: 0 0 1.5rem 0;
+}
+
+.expand-tech {
+  margin-bottom: 1.5rem;
+
+  .tech-label {
+    display: block;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-bottom: 0.75rem;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .tech-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+// ===============================
+// BUTTONS
+// ===============================
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1.25rem;
+  border-radius: 10px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.85rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: all 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+  border: none;
+
+  i {
+    font-size: 1rem;
+  }
+
+  &.btn-primary {
+    background: linear-gradient(135deg, var(--accent-primary) 0%, #4A9EE8 100%);
+    color: var(--background-color);
+    box-shadow: 0 4px 15px rgba(88, 166, 255, 0.3);
+
+    &:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 25px rgba(88, 166, 255, 0.4);
+    }
+  }
+
+  &.btn-secondary {
+    background: transparent;
+    color: var(--text-color);
+    border: 1px solid var(--border-color);
+
+    &:hover {
+      border-color: var(--accent-primary);
+      color: var(--accent-primary);
+      background: rgba(88, 166, 255, 0.05);
+    }
+  }
+}
+
+// ===============================
+// COMPACT CARDS (Other Projects)
+// ===============================
+.project-card.compact {
+  padding: 1.5rem;
+
+  .card-title {
+    font-size: 1.1rem;
+  }
+
+  .expand-toggle {
+    top: 1rem;
+    right: 1rem;
+  }
+}
+
+.other-grid {
+  gap: 1rem;
 }
 
 // ===============================
@@ -87,11 +562,11 @@
   text-decoration: none;
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.95rem;
-  transition: color var(--transition-normal);
+  transition: all 0.3s ease;
 
   i {
     font-size: 1.1rem;
-    transition: transform var(--transition-normal);
+    transition: transform 0.3s ease;
   }
 
   &:hover {
@@ -107,9 +582,22 @@
 // RESPONSIVE: TABLET (768px+)
 // ===============================
 @media (min-width: 768px) {
+  .hero-card {
+    grid-template-columns: 1fr 280px;
+    padding: 3.5rem;
+  }
+
+  .hero-visual {
+    display: block;
+  }
+
   .projects-grid {
     grid-template-columns: repeat(2, 1fr);
-    gap: 3rem;
+    gap: 2rem;
+  }
+
+  .other-grid {
+    gap: 1.5rem;
   }
 }
 
@@ -117,7 +605,36 @@
 // RESPONSIVE: DESKTOP (1200px+)
 // ===============================
 @media (min-width: 1200px) {
-  .projects-grid {
-    gap: 3.5rem;
+  .hero-card {
+    grid-template-columns: 1fr 350px;
+    padding: 4rem;
+  }
+
+  .projects-grid.featured-grid {
+    grid-template-columns: repeat(2, 1fr);
+
+    // First card spans full width
+    .project-card.card-large {
+      grid-column: span 1;
+    }
+  }
+
+  .other-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+// ===============================
+// REDUCED MOTION
+// ===============================
+@media (prefers-reduced-motion: reduce) {
+  .projects-page,
+  .project-card,
+  .hero-card {
+    animation: none;
+  }
+
+  .hero-visual .visual-grid .grid-item {
+    animation: none;
   }
 }

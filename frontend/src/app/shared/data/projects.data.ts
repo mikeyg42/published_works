@@ -5,6 +5,16 @@ import { PortfolioProject } from '../models/publication.interface';
  */
 export const PROJECTS: PortfolioProject[] = [
   {
+    id: 'this-website',
+    title: 'This Website',
+    description: 'Full-stack personal portfolio built with Angular 19, featuring serverless Cloud Run deployment and GCS integration.',
+    longDescription: 'A modern personal website showcasing my projects and publications. Built with Angular 19 using standalone components, featuring a responsive design with custom SCSS styling, Bootstrap Icons, and smooth animations. Deployed on Google Cloud Run with automatic HTTPS, custom domain configuration, and Google Cloud Storage for static assets. Demonstrates full-stack web development from frontend architecture to cloud deployment.',
+    technologies: ['Angular', 'TypeScript', 'SCSS', 'Google Cloud Run', 'GCS', 'Docker', 'Responsive Design'],
+    demoUrl: 'https://michaelglendinning.com',
+    githubUrl: 'https://github.com/mikeyg42/website',
+    featured: true
+  },
+  {
     id: 'maze-solver',
     title: 'Hexagonal Maze Solver & GPU Renderer',
     description: 'Full-stack constraint programming system with WebGPU path tracing visualization, Rust optimization, and distributed Redis caching.',
@@ -12,15 +22,6 @@ export const PROJECTS: PortfolioProject[] = [
     technologies: ['Angular', 'TypeScript', 'Python', 'Rust', 'WebGPU', 'WGSL', 'Three.js', 'FastAPI', 'OR-Tools', 'Redis', 'Docker', 'GCP'],
     demoUrl: '/maze',
     githubUrl: 'https://github.com/mikeyg42',
-    featured: true
-  },
-  {
-    id: 'webcam-security',
-    title: 'WebRTC Security Camera System',
-    description: 'Go-based security camera with OpenCV motion detection, WebRTC streaming via Pion, and Tailscale mesh networking.',
-    longDescription: 'A dual-language security camera system featuring a Go backend for camera capture, OpenCV-based motion detection, and video recording with configurable cooldown periods. Uses Pion WebRTC for real-time streaming through ion-sfu, with a Node.js WebSocket proxy managing multi-room sessions. Includes JWT authentication, Tailscale integration for secure remote access, and email notifications via MailSlurp API.',
-    technologies: ['Go', 'OpenCV', 'WebRTC', 'Pion', 'Node.js', 'WebSockets', 'Docker', 'Tailscale', 'JWT'],
-    githubUrl: 'https://github.com/mikeyg42/webcam',
     featured: true
   },
   {
@@ -42,12 +43,30 @@ export const PROJECTS: PortfolioProject[] = [
     featured: true
   },
   {
+    id: 'webcam-security',
+    title: 'WebRTC Security Camera System',
+    description: 'Go-based security camera with OpenCV motion detection, WebRTC streaming via Pion, and Tailscale mesh networking.',
+    longDescription: 'A dual-language security camera system featuring a Go backend for camera capture, OpenCV-based motion detection, and video recording with configurable cooldown periods. Uses Pion WebRTC for real-time streaming through ion-sfu, with a Node.js WebSocket proxy managing multi-room sessions. Includes JWT authentication, Tailscale integration for secure remote access, and email notifications via MailSlurp API.',
+    technologies: ['Go', 'OpenCV', 'WebRTC', 'Pion', 'Node.js', 'WebSockets', 'Docker', 'Tailscale', 'JWT'],
+    githubUrl: 'https://github.com/mikeyg42/webcam',
+    featured: true
+  },
+  {
     id: 'adhd-clock',
     title: 'ADHD Focus Clock',
     description: 'Python desktop app converting a secondary monitor into a bold digital clock with periodic attention alerts.',
     longDescription: 'A lightweight Python application designed for individuals with ADHD, transforming a small secondary monitor into a high-visibility digital clock. Features configurable timed alerts that flash red every 15 minutes as time-awareness reminders, customizable appearance settings, and minimal resource usage. Distributed with pre-compiled macOS ARM64 binaries.',
     technologies: ['Python', 'Tkinter', 'Desktop App'],
     githubUrl: 'https://github.com/mikeyg42/adhd_clock',
+    featured: true
+  },
+  {
+    id: 'wine-app',
+    title: 'Wine Data Analysis Platform',
+    description: 'Data Incubator capstone project combining computer vision, web scraping, and big data analytics for wine recommendations.',
+    longDescription: 'A data science project developed for The Data Incubator fellowship, featuring computer vision for wine label recognition, web scraping pipelines for aggregating reviews and pricing data, and machine learning models for personalized wine recommendations. Demonstrates end-to-end data engineering from collection to analysis.',
+    technologies: ['Python', 'Computer Vision', 'Web Scraping', 'Machine Learning', 'Data Analytics', 'Pandas'],
+    githubUrl: 'https://github.com/mikeyg42',
     featured: false
   }
 ];

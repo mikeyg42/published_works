@@ -133,50 +133,275 @@
 }
 
 // ===============================
-// HERO FOOTER - Resume & Social
+// ABOUT ME SECTION
 // ===============================
-.hero-footer {
-  animation: fadeInUp 0.8s ease-out 0.4s both;
+.about-section {
+  padding: 6rem var(--content-padding);
+  background: var(--surface-color);
+  position: relative;
+
+  // Top gradient border
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 150px;
+    height: 3px;
+    background: linear-gradient(
+      90deg,
+      var(--accent-primary) 0%,
+      var(--accent-secondary) 100%
+    );
+    border-radius: 2px;
+  }
 }
 
-.hero-actions {
+.about-container {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.about-header {
+  text-align: center;
+  margin-bottom: 4rem;
+}
+
+.section-label {
+  display: inline-block;
+  font-size: 0.8rem;
+  color: var(--accent-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  font-family: 'JetBrains Mono', monospace;
+  margin-bottom: 1rem;
+}
+
+.section-title {
+  font-size: clamp(1.75rem, 5vw, 2.5rem);
+  color: var(--text-color);
+  margin: 0;
+  font-weight: 600;
+}
+
+.about-content {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4rem;
+}
+
+// Bio Column
+.about-bio {
+  max-width: 700px;
+}
+
+.bio-text {
+  color: var(--text-color);
+  font-size: 1.05rem;
+  line-height: 1.85;
+
+  p {
+    margin: 0 0 1.5rem 0;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  a {
+    color: var(--accent-primary);
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+    transition: all 0.25s ease;
+
+    &:hover {
+      border-bottom-color: var(--accent-primary);
+    }
+  }
+
+  em {
+    color: var(--accent-secondary);
+    font-style: italic;
+  }
+}
+
+// Links Column
+.about-links {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+}
+
+.links-title {
+  font-size: 1.25rem;
+  color: var(--text-color);
+  margin: 0 0 1.5rem 0;
+  font-weight: 600;
+}
+
+.link-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.link-card {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.25rem 1.5rem;
+  background: var(--surface-elevated);
+  border-radius: 12px;
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition: all 0.3s ease;
+
+  &:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+  }
+
+  // LinkedIn styling
+  &.linkedin {
+    &:hover {
+      border-color: #0A66C2;
+      .link-icon {
+        background: rgba(10, 102, 194, 0.15);
+        i { color: #0A66C2; }
+      }
+    }
+  }
+
+  // GitHub styling
+  &.github {
+    &:hover {
+      border-color: var(--accent-primary);
+      .link-icon {
+        background: rgba(88, 166, 255, 0.15);
+        i { color: var(--accent-primary); }
+      }
+    }
+  }
+
+  // Resume styling
+  &.resume {
+    &:hover {
+      border-color: var(--accent-secondary);
+      .link-icon {
+        background: rgba(212, 165, 116, 0.15);
+        i { color: var(--accent-secondary); }
+      }
+    }
+  }
+}
+
+.link-icon {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(88, 166, 255, 0.08);
+  border-radius: 10px;
+  transition: all 0.3s ease;
+
+  i {
+    font-size: 1.4rem;
+    color: var(--text-muted);
+    transition: color 0.3s ease;
+  }
+}
+
+.link-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.link-name {
+  font-size: 1rem;
+  color: var(--text-color);
+  font-weight: 500;
+}
+
+.link-handle {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.link-arrow {
+  font-size: 1rem;
+  color: var(--text-muted);
+  transition: all 0.3s ease;
+
+  .link-card:hover & {
+    color: var(--accent-primary);
+    transform: translate(3px, -3px);
+  }
+}
+
+// Skills Preview
+.skills-preview {
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border-color);
+}
+
+.skills-title {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin: 0 0 1rem 0;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.skills-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.skill-tag {
+  padding: 0.4rem 0.85rem;
+  background: transparent;
+  border: 1px solid rgba(88, 166, 255, 0.2);
+  border-radius: 20px;
+  font-size: 0.75rem;
+  color: var(--accent-primary);
+  font-family: 'JetBrains Mono', monospace;
+  transition: all 0.25s ease;
+
+  &:hover {
+    background: rgba(88, 166, 255, 0.1);
+    border-color: rgba(88, 166, 255, 0.4);
+  }
+}
+
+// ===============================
+// FOOTER
+// ===============================
+.home-footer {
+  padding: 2rem var(--content-padding);
+  background: var(--background-color);
+  border-top: 1px solid var(--border-color);
+}
+
+.footer-content {
+  max-width: 1200px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 1.5rem;
 }
 
-// Primary button styling
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.875rem 1.5rem;
-  border-radius: 8px;
+.footer-text {
+  font-size: 0.85rem;
+  color: var(--text-muted);
   font-family: 'JetBrains Mono', monospace;
-  font-size: 0.9rem;
-  font-weight: 500;
-  text-decoration: none;
-  transition: all var(--transition-normal);
-  cursor: pointer;
-  border: none;
-
-  i {
-    font-size: 1.1rem;
-  }
-}
-
-.btn-primary {
-  background: var(--accent-primary);
-  color: var(--background-color);
-  border: 2px solid var(--accent-primary);
-
-  &:hover {
-    background: transparent;
-    color: var(--accent-primary);
-    transform: translateY(-2px);
-    box-shadow: 0 4px 20px rgba(88, 166, 255, 0.3);
-  }
 }
 
 // ===============================
@@ -200,9 +425,18 @@
     gap: 2rem;
   }
 
-  .hero-actions {
+  .about-content {
+    grid-template-columns: 1fr 1fr;
+    gap: 4rem;
+  }
+
+  .about-bio {
+    max-width: none;
+  }
+
+  .footer-content {
     flex-direction: row;
-    gap: 2rem;
+    justify-content: space-between;
   }
 }
 
@@ -233,8 +467,13 @@
     gap: 2.5rem;
   }
 
-  .hero-actions {
-    gap: 2.5rem;
+  .about-section {
+    padding: 8rem var(--content-padding);
+  }
+
+  .about-content {
+    grid-template-columns: 1.3fr 1fr;
+    gap: 5rem;
   }
 }
 
@@ -254,6 +493,10 @@
   .nav-buttons-grid {
     gap: 3rem;
   }
+
+  .about-content {
+    gap: 6rem;
+  }
 }
 
 // ===============================
@@ -261,8 +504,7 @@
 // ===============================
 @media (prefers-reduced-motion: reduce) {
   .hero-container,
-  .nav-buttons-grid,
-  .hero-footer {
+  .nav-buttons-grid {
     animation: none;
   }
 

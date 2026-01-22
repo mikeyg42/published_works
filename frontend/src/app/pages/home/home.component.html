@@ -43,16 +43,89 @@
         [disabled]="true"
       ></app-nav-button>
     </nav>
+  </section>
 
-    <!-- ===================== FOOTER ACTIONS ===================== -->
-    <div class="hero-footer">
-      <div class="hero-actions">
-        <a [href]="resumeUrl" download class="btn btn-primary">
-          <i class="bi bi-download"></i>
-          <span>Resume</span>
-        </a>
-        <app-social-links [links]="socialLinks" size="medium"></app-social-links>
+  <!-- ===================== ABOUT ME SECTION ===================== -->
+  <section id="about" class="about-section">
+    <div class="about-container">
+      <div class="about-header">
+        <span class="section-label">About Me</span>
+        <h2 class="section-title">Background & Expertise</h2>
+      </div>
+
+      <div class="about-content">
+        <!-- Bio Column -->
+        <div class="about-bio">
+          <div class="bio-text" [innerHTML]="bioContent"></div>
+        </div>
+
+        <!-- Links Column -->
+        <div class="about-links">
+          <h3 class="links-title">Connect With Me</h3>
+
+          <div class="link-cards">
+            <!-- LinkedIn -->
+            <a href="https://linkedin.com/in/mikeyg42"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="link-card linkedin">
+              <div class="link-icon">
+                <i class="bi bi-linkedin"></i>
+              </div>
+              <div class="link-info">
+                <span class="link-name">LinkedIn</span>
+                <span class="link-handle">&#64;mikeyg42</span>
+              </div>
+              <i class="bi bi-arrow-up-right link-arrow"></i>
+            </a>
+
+            <!-- GitHub -->
+            <a href="https://github.com/mikeyg42"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="link-card github">
+              <div class="link-icon">
+                <i class="bi bi-github"></i>
+              </div>
+              <div class="link-info">
+                <span class="link-name">GitHub</span>
+                <span class="link-handle">&#64;mikeyg42</span>
+              </div>
+              <i class="bi bi-arrow-up-right link-arrow"></i>
+            </a>
+
+            <!-- Resume Download -->
+            <a [href]="resumeUrl"
+               download
+               class="link-card resume">
+              <div class="link-icon">
+                <i class="bi bi-file-earmark-pdf"></i>
+              </div>
+              <div class="link-info">
+                <span class="link-name">Resume</span>
+                <span class="link-handle">Download PDF</span>
+              </div>
+              <i class="bi bi-download link-arrow"></i>
+            </a>
+          </div>
+
+          <!-- Skills Preview -->
+          <div class="skills-preview">
+            <h4 class="skills-title">Key Technologies</h4>
+            <div class="skills-tags">
+              <span *ngFor="let skill of highlightedSkills" class="skill-tag">{{ skill }}</span>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </section>
+
+  <!-- ===================== FOOTER ===================== -->
+  <footer class="home-footer">
+    <div class="footer-content">
+      <span class="footer-text">© {{ currentYear }} Michael Glendinning</span>
+      <app-social-links [links]="socialLinks" size="small"></app-social-links>
+    </div>
+  </footer>
 </main>

@@ -12,24 +12,24 @@
 
 <!-- Navigation container -->
 <nav id="main-navigation" class="nav-container" [class.open]="isMenuOpen">
-  <!-- Logo/Name (visible on desktop) -->
+  <!-- Logo/Name -->
   <a routerLink="/" class="nav-brand" (click)="closeMenu()">
-    MG
+    <span class="brand-text">MG</span>
+    <span class="brand-accent"></span>
   </a>
 
   <!-- Navigation links -->
   <ul class="nav-links">
     <li *ngFor="let link of navLinks">
-      <a [routerLink]="link.path"
-         [class.active]="isActive(link)"
-         (click)="closeMenu()">
+      <a [class.active]="isActive(link)"
+         (click)="navigateTo(link)">
          <i [class]="'bi ' + link.icon"></i>
          <span>{{ link.label }}</span>
       </a>
     </li>
   </ul>
 
-  <!-- Social links (in mobile menu) -->
+  <!-- Social links -->
   <div class="nav-social">
     <a href="https://github.com/mikeyg42" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
       <i class="bi bi-github"></i>

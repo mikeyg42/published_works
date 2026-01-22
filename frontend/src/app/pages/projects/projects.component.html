@@ -1,33 +1,185 @@
 <main class="projects-page">
-  <!-- Page Header -->
-  <header class="page-header animate-on-scroll">
-    <h1 class="page-title">
-      <span class="title-accent">//</span> Projects
-    </h1>
-    <p class="page-subtitle">Software engineering and data science projects</p>
+  <!-- Page Header with gradient accent -->
+  <header class="page-header">
+    <div class="header-accent"></div>
+    <h1 class="page-title">Projects</h1>
+    <p class="page-subtitle">Software engineering, data science, and research tools</p>
   </header>
 
-  <!-- Featured Projects -->
-  <section class="featured-section" *ngIf="featuredProjects.length > 0">
-    <h2 class="section-title animate-on-scroll">Featured Work</h2>
-    <div class="projects-grid stagger-children">
-      <app-project-card
-        *ngFor="let project of featuredProjects"
-        [project]="project"
-        [isMazeProject]="project.id === 'maze-solver'"
-        (viewDemo)="navigateToMaze()"
-      ></app-project-card>
+  <!-- Hero Project - Featured prominently -->
+  <section class="hero-project" *ngIf="heroProject">
+    <article class="hero-card" (click)="navigateToProject(heroProject)">
+      <div class="hero-content">
+        <span class="hero-badge">
+          <i class="bi bi-star-fill"></i>
+          Featured
+        </span>
+        <h2 class="hero-title">{{ heroProject.title }}</h2>
+        <p class="hero-description">{{ heroProject.longDescription || heroProject.description }}</p>
+
+        <div class="hero-tech">
+          <span *ngFor="let tech of heroProject.technologies" class="tech-pill">
+            {{ tech }}
+          </span>
+        </div>
+
+        <div class="hero-actions">
+          <a *ngIf="heroProject.demoUrl"
+             [href]="heroProject.demoUrl"
+             class="btn btn-primary"
+             (click)="$event.stopPropagation()">
+            <i class="bi bi-play-fill"></i>
+            View Live
+          </a>
+          <a *ngIf="heroProject.githubUrl"
+             [href]="heroProject.githubUrl"
+             target="_blank"
+             rel="noopener noreferrer"
+             class="btn btn-secondary"
+             (click)="$event.stopPropagation()">
+            <i class="bi bi-github"></i>
+            Source Code
+          </a>
+        </div>
+      </div>
+      <div class="hero-visual">
+        <div class="visual-grid">
+          <div class="grid-item" *ngFor="let i of [1,2,3,4,5,6]"></div>
+        </div>
+        <div class="visual-glow"></div>
+      </div>
+    </article>
+  </section>
+
+  <!-- Featured Projects Grid -->
+  <section class="projects-section" *ngIf="featuredProjects.length > 0">
+    <div class="section-header">
+      <h2 class="section-title">
+        <span class="title-line"></span>
+        Featured Work
+      </h2>
+      <span class="project-count">{{ featuredProjects.length }} projects</span>
+    </div>
+
+    <div class="projects-grid featured-grid">
+      <article
+        *ngFor="let project of featuredProjects; let i = index"
+        class="project-card"
+        [class.card-large]="i === 0"
+        (click)="toggleProject(project.id)"
+        [class.expanded]="expandedProject === project.id"
+      >
+        <div class="card-header">
+          <div class="card-number">{{ (i + 1).toString().padStart(2, '0') }}</div>
+          <h3 class="card-title">{{ project.title }}</h3>
+          <p class="card-description">{{ project.description }}</p>
+
+          <div class="card-tech">
+            <span *ngFor="let tech of project.technologies.slice(0, 4)" class="tech-tag">
+              {{ tech }}
+            </span>
+            <span *ngIf="project.technologies.length > 4" class="tech-more">
+              +{{ project.technologies.length - 4 }}
+            </span>
+          </div>
+        </div>
+
+        <div class="card-expand" *ngIf="expandedProject === project.id" @expandAnimation>
+          <p class="expand-description">{{ project.longDescription }}</p>
+
+          <div class="expand-tech" *ngIf="project.technologies.length > 4">
+            <span class="tech-label">Full Stack:</span>
+            <div class="tech-list">
+              <span *ngFor="let tech of project.technologies" class="tech-tag">{{ tech }}</span>
+            </div>
+          </div>
+
+          <div class="card-actions">
+            <a *ngIf="project.demoUrl && project.id === 'maze-solver'"
+               routerLink="/maze"
+               class="btn btn-primary"
+               (click)="$event.stopPropagation()">
+              <i class="bi bi-play-fill"></i>
+              Try Demo
+            </a>
+            <a *ngIf="project.demoUrl && project.id !== 'maze-solver'"
+               [href]="project.demoUrl"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="btn btn-primary"
+               (click)="$event.stopPropagation()">
+              <i class="bi bi-box-arrow-up-right"></i>
+              View Live
+            </a>
+            <a *ngIf="project.githubUrl"
+               [href]="project.githubUrl"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="btn btn-secondary"
+               (click)="$event.stopPropagation()">
+              <i class="bi bi-github"></i>
+              Source
+            </a>
+          </div>
+        </div>
+
+        <button class="expand-toggle" [class.active]="expandedProject === project.id">
+          <i class="bi" [class.bi-chevron-down]="expandedProject !== project.id"
+             [class.bi-chevron-up]="expandedProject === project.id"></i>
+        </button>
+      </article>
     </div>
   </section>
 
   <!-- Other Projects -->
-  <section class="other-section" *ngIf="otherProjects.length > 0">
-    <h2 class="section-title animate-on-scroll">Other Projects</h2>
-    <div class="projects-grid stagger-children">
-      <app-project-card
+  <section class="projects-section" *ngIf="otherProjects.length > 0">
+    <div class="section-header">
+      <h2 class="section-title">
+        <span class="title-line"></span>
+        Other Projects
+      </h2>
+      <span class="project-count">{{ otherProjects.length }} projects</span>
+    </div>
+
+    <div class="projects-grid other-grid">
+      <article
         *ngFor="let project of otherProjects"
-        [project]="project"
-      ></app-project-card>
+        class="project-card compact"
+        (click)="toggleProject(project.id)"
+        [class.expanded]="expandedProject === project.id"
+      >
+        <div class="card-header">
+          <h3 class="card-title">{{ project.title }}</h3>
+          <p class="card-description">{{ project.description }}</p>
+
+          <div class="card-tech">
+            <span *ngFor="let tech of project.technologies.slice(0, 3)" class="tech-tag">
+              {{ tech }}
+            </span>
+          </div>
+        </div>
+
+        <div class="card-expand" *ngIf="expandedProject === project.id" @expandAnimation>
+          <p class="expand-description">{{ project.longDescription }}</p>
+
+          <div class="card-actions">
+            <a *ngIf="project.githubUrl"
+               [href]="project.githubUrl"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="btn btn-secondary"
+               (click)="$event.stopPropagation()">
+              <i class="bi bi-github"></i>
+              View Source
+            </a>
+          </div>
+        </div>
+
+        <button class="expand-toggle" [class.active]="expandedProject === project.id">
+          <i class="bi" [class.bi-chevron-down]="expandedProject !== project.id"
+             [class.bi-chevron-up]="expandedProject === project.id"></i>
+        </button>
+      </article>
     </div>
   </section>
 

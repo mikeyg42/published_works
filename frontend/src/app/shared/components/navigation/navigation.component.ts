@@ -9,6 +9,7 @@ interface NavLink {
   path: string;
   label: string;
   icon: string;
+  fragment?: string;
 }
 
 @Component({
@@ -28,12 +29,12 @@ export class NavigationComponent implements OnInit, OnDestroy {
   isMenuOpen = false;
   currentRoute = '/';
 
-  // Updated navigation - route-based instead of fragment-based
+  // Updated navigation - removed Maze Demo, added About
   navLinks: NavLink[] = [
     { path: '/', label: 'Home', icon: 'bi-house' },
+    { path: '/', label: 'About', icon: 'bi-person', fragment: 'about' },
     { path: '/publications', label: 'Publications', icon: 'bi-journal-text' },
-    { path: '/projects', label: 'Projects', icon: 'bi-code-square' },
-    { path: '/maze', label: 'Maze Demo', icon: 'bi-hexagon' }
+    { path: '/projects', label: 'Projects', icon: 'bi-code-square' }
   ];
 
   private scrollHandler = this.onScroll.bind(this);
@@ -90,14 +91,48 @@ export class NavigationComponent implements OnInit, OnDestroy {
 
   navigateTo(link: NavLink): void {
     this.closeMenu();
-    this.router.navigate([link.path]);
+
+    if (link.fragment) {
+      // Navigate to home and scroll to section
+      if (this.currentRoute === '/' || this.currentRoute.startsWith('/#')) {
+        // Already on home, just scroll
+        this.scrollToSection(link.fragment);
+      } else {
+        // Navigate to home first, then scroll
+        this.router.navigate([link.path]).then(() => {
+          setTimeout(() => this.scrollToSection(link.fragment!), 100);
+        });
+      }
+    } else {
+      this.router.navigate([link.path]);
+    }
+  }
+
+  private scrollToSection(fragment: string): void {
+    const element = document.getElementById(fragment);
+    if (element) {
+      element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }
 
   isActive(link: NavLink): boolean {
-    // Exact match for home, startsWith for other routes
-    if (link.path === '/') {
+    // Handle About link - active when on home page and about section is visible or fragment is in URL
+    if (link.fragment === 'about') {
+      return this.currentRoute === '/#about' || (this.currentRoute === '/' && this.isAboutInView());
+    }
+    // Exact match for home (without fragment)
+    if (link.path === '/' && !link.fragment) {
       return this.currentRoute === '/';
     }
-    return this.currentRoute.startsWith(link.path);
+    // StartsWith for other routes
+    return this.currentRoute.startsWith(link.path) && link.path !== '/';
+  }
+
+  private isAboutInView(): boolean {
+    if (!isPlatformBrowser(this.platformId)) return false;
+    const aboutSection = document.getElementById('about');
+    if (!aboutSection) return false;
+    const rect = aboutSection.getBoundingClientRect();
+    return rect.top < window.innerHeight / 2 && rect.bottom > 0;
   }
 }
