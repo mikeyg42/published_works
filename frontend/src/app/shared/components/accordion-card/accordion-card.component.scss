@@ -1,0 +1,45 @@
+.accordion-card {
+  width: 100%;
+}
+
+.accordion-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  background: transparent;
+  border: none;
+  color: var(--accent-primary);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--transition-normal);
+
+  &:hover {
+    color: var(--button-hover-color, #79B8FF);
+  }
+
+  i {
+    font-size: 1rem;
+    transition: transform var(--transition-normal);
+  }
+}
+
+.accordion-content {
+  overflow: hidden;
+}
+
+.content-inner {
+  padding-top: 0.5rem;
+}
+
+// When used standalone (not inside another card)
+:host-context(.standalone) {
+  .accordion-card {
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 1rem;
+  }
+}

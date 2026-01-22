@@ -1,0 +1,68 @@
+<div class="page-container">
+  <!-- Hero section -->
+  <section class="about-hero">
+    <img [src]="profileImageUrl"
+         alt="Michael Glendinning"
+         class="profile-image-large">
+    <div class="hero-content">
+      <h1>Michael Glendinning</h1>
+      <p class="subtitle">Neuroscience Researcher | Software Engineer</p>
+
+      <!-- Action buttons -->
+      <div class="action-buttons">
+        <a [href]="resumeUrl"
+           download
+           class="btn btn-primary">
+          <i class="bi bi-download"></i> Download Resume
+        </a>
+        <a href="https://github.com/mikeyg42"
+           target="_blank"
+           rel="noopener noreferrer"
+           class="btn btn-secondary">
+          <i class="bi bi-github"></i> GitHub
+        </a>
+        <a href="https://linkedin.com/in/mikeyg42"
+           target="_blank"
+           rel="noopener noreferrer"
+           class="btn btn-secondary">
+          <i class="bi bi-linkedin"></i> LinkedIn
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Biography -->
+  <section class="bio-section">
+    <h2>About Me</h2>
+    <div class="bio-content" [innerHTML]="bioContent"></div>
+  </section>
+
+  <!-- Skills -->
+  <section class="skills-section">
+    <h2>Skills & Expertise</h2>
+    <div class="skills-grid">
+      <div *ngFor="let category of skills" class="skill-category">
+        <h3>{{ category.key }}</h3>
+        <div class="skill-tags">
+          <span *ngFor="let skill of category.value" class="skill-tag">
+            {{ skill }}
+          </span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Call to action -->
+  <section class="cta-section">
+    <h2>Let's Connect</h2>
+    <p>Interested in collaboration or have questions about my work?</p>
+    <div class="cta-buttons">
+      <a routerLink="/publications" class="btn btn-primary">
+        View Publications
+      </a>
+      <a routerLink="/portfolio" class="btn btn-secondary">
+        View Portfolio
+      </a>
+    </div>
+  </section>
+</div>

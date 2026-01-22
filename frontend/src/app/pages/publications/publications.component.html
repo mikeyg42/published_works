@@ -1,0 +1,236 @@
+<div class="page-container">
+  <!-- Page header -->
+  <header class="page-header">
+    <h1>Publications</h1>
+    <p>Research output and metrics dashboard</p>
+  </header>
+
+  <!-- Dashboard Section -->
+  <section class="dashboard">
+    <!-- Metrics Cards -->
+    <div class="metrics-row">
+      <div class="metric-card">
+        <div class="metric-value">{{ totalPublications }}</div>
+        <div class="metric-label">Total Publications</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-value">{{ totalArticles }}</div>
+        <div class="metric-label">Peer-Reviewed Articles</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-value">{{ totalAbstracts }}</div>
+        <div class="metric-label">Conference Abstracts</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-value">{{ yearsActive.span }}</div>
+        <div class="metric-label">Years Active</div>
+        <div class="metric-sublabel">{{ yearsActive.start }}–{{ yearsActive.end }}</div>
+      </div>
+    </div>
+
+    <!-- Timeline Visualization (SoundCloud-style) -->
+    <div class="timeline-container">
+      <h3 class="timeline-title">
+        <i class="bi bi-activity"></i>
+        Publication Timeline
+      </h3>
+
+      <div class="timeline-track">
+        <!-- Base timeline line -->
+        <div class="timeline-line"></div>
+
+        <!-- Year labels -->
+        <div *ngFor="let yearMarker of timelineYearMarkers"
+             class="year-label"
+             [style.left.%]="yearMarker.position">
+          {{ yearMarker.year }}
+        </div>
+
+        <!-- Publication markers -->
+        <div *ngFor="let marker of timelineMarkers"
+             class="timeline-marker"
+             [class.article]="marker.publication.journal && !marker.publication.meeting"
+             [class.abstract]="marker.publication.meeting"
+             [style.left.%]="marker.position">
+          <div class="marker-dot"></div>
+          <div class="marker-tooltip">
+            <div class="tooltip-type">
+              {{ marker.publication.meeting ? 'Abstract' : 'Article' }}
+            </div>
+            <div class="tooltip-title">{{ marker.publication.title }}</div>
+            <div class="tooltip-venue">
+              {{ marker.publication.journal || marker.publication.meeting }}
+            </div>
+            <div class="tooltip-date">{{ marker.publication.year }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Research Profiles -->
+    <div class="profiles-row">
+      <a href="https://pubmed.ncbi.nlm.nih.gov/?term=Michael+D+Glendinning"
+         target="_blank"
+         rel="noopener noreferrer"
+         class="profile-card-compact">
+        <i class="bi bi-journal-medical"></i>
+        <div class="profile-info">
+          <h4>PubMed</h4>
+          <p>Indexed publications</p>
+        </div>
+        <i class="bi bi-arrow-right-short"></i>
+      </a>
+
+      <a href="https://scholar.google.com/scholar?q=Michael+D+Glendinning"
+         target="_blank"
+         rel="noopener noreferrer"
+         class="profile-card-compact">
+        <i class="bi bi-google"></i>
+        <div class="profile-info">
+          <h4>Google Scholar</h4>
+          <p>Citations & metrics</p>
+        </div>
+        <i class="bi bi-arrow-right-short"></i>
+      </a>
+    </div>
+  </section>
+
+  <!-- Articles Section -->
+  <section class="publications-section">
+    <h2 class="section-title">Articles</h2>
+
+    <div class="publications-list">
+      <article *ngFor="let pub of articles"
+               class="publication-item"
+               [class.expanded]="pub.id === expandedPublicationId">
+
+        <!-- Publication header -->
+        <div class="pub-header">
+          <h3>{{ pub.title }}</h3>
+          <div class="pub-meta">
+            <span class="journal">{{ pub.journal }}</span>
+            <span class="year">{{ pub.year }}</span>
+          </div>
+          <p class="authors" [innerHTML]="pub.authors | boldName"></p>
+        </div>
+
+        <!-- Images -->
+        <div class="pub-images" *ngIf="pub.imageSrc || pub.imageSrc2 || pub.videoSrc">
+          <img *ngIf="pub.imageSrc"
+               [src]="pub.imageSrc"
+               [alt]="pub.title"
+               (click)="openModal(pub.imageSrc!, false, pub.width1, pub.height1)"
+               class="clickable">
+          <img *ngIf="pub.imageSrc2"
+               [src]="pub.imageSrc2"
+               [alt]="pub.title"
+               (click)="openModal(pub.imageSrc2!, false, pub.width2, pub.height2)"
+               class="clickable">
+          <video *ngIf="pub.videoSrc"
+                 autoplay loop muted playsinline
+                 (click)="openModal(pub.videoSrc!, true)"
+                 class="clickable">
+            <source [src]="pub.videoSrc" type="video/mp4">
+          </video>
+        </div>
+
+        <!-- Abstract toggle -->
+        <button class="toggle-btn" (click)="toggleAbstract(pub.id)">
+          {{ pub.id === expandedPublicationId ? 'Hide' : 'Show' }} Abstract
+          <i class="bi"
+             [class.bi-chevron-up]="pub.id === expandedPublicationId"
+             [class.bi-chevron-down]="pub.id !== expandedPublicationId"></i>
+        </button>
+
+        <!-- Abstract content -->
+        <div class="abstract-content" *ngIf="pub.id === expandedPublicationId">
+          <p>{{ pub.abstract }}</p>
+        </div>
+
+        <!-- Links -->
+        <div class="pub-links">
+          <a *ngIf="pub.journalLink"
+             [href]="pub.journalLink"
+             target="_blank"
+             rel="noopener noreferrer"
+             class="link-btn">
+            <i class="bi bi-journal"></i> View Journal
+          </a>
+          <a *ngIf="pub.directDownload"
+             [href]="pub.directDownload"
+             target="_blank"
+             rel="noopener noreferrer"
+             class="link-btn">
+            <i class="bi bi-download"></i> Download PDF
+          </a>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- Abstracts Section -->
+  <section class="publications-section">
+    <h2 class="section-title">Conference Abstracts</h2>
+
+    <div class="publications-list">
+      <article *ngFor="let pub of abstracts"
+               class="publication-item"
+               [class.expanded]="pub.id === expandedPublicationId">
+
+        <!-- Same structure as articles -->
+        <div class="pub-header">
+          <h3>{{ pub.title }}</h3>
+          <div class="pub-meta">
+            <span class="meeting">{{ pub.meeting }}</span>
+            <span class="year">{{ pub.year }}</span>
+          </div>
+          <p class="authors" [innerHTML]="pub.authors | boldName"></p>
+        </div>
+
+        <div class="pub-images" *ngIf="pub.imageSrc || pub.videoSrc">
+          <img *ngIf="pub.imageSrc"
+               [src]="pub.imageSrc"
+               [alt]="pub.title"
+               (click)="openModal(pub.imageSrc!, false, pub.width1, pub.height1)"
+               class="clickable">
+          <video *ngIf="pub.videoSrc"
+                 autoplay loop muted playsinline
+                 (click)="openModal(pub.videoSrc!, true)"
+                 class="clickable">
+            <source [src]="pub.videoSrc" type="video/mp4">
+          </video>
+        </div>
+
+        <button class="toggle-btn" (click)="toggleAbstract(pub.id)">
+          {{ pub.id === expandedPublicationId ? 'Hide' : 'Show' }} Details
+          <i class="bi"
+             [class.bi-chevron-up]="pub.id === expandedPublicationId"
+             [class.bi-chevron-down]="pub.id !== expandedPublicationId"></i>
+        </button>
+
+        <div class="abstract-content" *ngIf="pub.id === expandedPublicationId">
+          <p>{{ pub.abstract }}</p>
+        </div>
+
+        <div class="pub-links">
+          <a *ngIf="pub.journalLink" [href]="pub.journalLink" target="_blank" rel="noopener noreferrer" class="link-btn">
+            <i class="bi bi-link-45deg"></i> View Publication
+          </a>
+          <a *ngIf="pub.directDownload" [href]="pub.directDownload" target="_blank" rel="noopener noreferrer" class="link-btn">
+            <i class="bi bi-download"></i> Download
+          </a>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- Modal for images/videos -->
+  <app-modal
+    *ngIf="isModalOpen"
+    [src]="modalSrc"
+    [isVideo]="isVideoModal"
+    [imageWidth]="modalImageWidth"
+    [imageHeight]="modalImageHeight"
+    (modalClosed)="closeModal()">
+  </app-modal>
+</div>

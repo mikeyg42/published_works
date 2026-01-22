@@ -1,0 +1,123 @@
+.projects-page {
+  min-height: 100vh;
+  padding: 6rem var(--content-padding) 4rem;
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  animation: fadeIn 0.5s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+// ===============================
+// PAGE HEADER
+// ===============================
+.page-header {
+  text-align: center;
+  margin-bottom: 4rem;
+}
+
+.page-title {
+  font-size: clamp(2.5rem, 6vw, 3.5rem);
+  color: var(--text-color);
+  margin-bottom: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+
+  .title-accent {
+    color: var(--accent-primary);
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 400;
+    font-size: 0.6em;
+    opacity: 0.7;
+  }
+}
+
+.page-subtitle {
+  font-size: 1.2rem;
+  color: var(--text-muted);
+  max-width: 600px;
+  margin: 0 auto;
+}
+
+// ===============================
+// SECTIONS
+// ===============================
+.featured-section,
+.other-section {
+  margin-bottom: 5rem;
+}
+
+.section-title {
+  font-size: 1.75rem;
+  color: var(--accent-primary);
+  margin-bottom: 2.5rem;
+  padding-bottom: 1rem;
+  border-bottom: 2px solid rgba(88, 166, 255, 0.2);
+  font-family: 'Space Grotesk', sans-serif;
+}
+
+// ===============================
+// PROJECTS GRID
+// ===============================
+.projects-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2.5rem;
+}
+
+// ===============================
+// BACK NAVIGATION
+// ===============================
+.back-nav {
+  margin-top: 4rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--border-color);
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-muted);
+  text-decoration: none;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.95rem;
+  transition: color var(--transition-normal);
+
+  i {
+    font-size: 1.1rem;
+    transition: transform var(--transition-normal);
+  }
+
+  &:hover {
+    color: var(--accent-primary);
+
+    i {
+      transform: translateX(-4px);
+    }
+  }
+}
+
+// ===============================
+// RESPONSIVE: TABLET (768px+)
+// ===============================
+@media (min-width: 768px) {
+  .projects-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 3rem;
+  }
+}
+
+// ===============================
+// RESPONSIVE: DESKTOP (1200px+)
+// ===============================
+@media (min-width: 1200px) {
+  .projects-grid {
+    gap: 3.5rem;
+  }
+}

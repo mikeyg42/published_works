@@ -1,0 +1,224 @@
+// ===============================
+// CIRCULAR NAVIGATION BUTTON
+// Large, animated circular buttons for main navigation
+// ===============================
+
+$button-size-mobile: 120px;
+$button-size-tablet: 150px;
+$button-size-desktop: 180px;
+
+.nav-button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: $button-size-mobile;
+  height: $button-size-mobile;
+  border-radius: 50%;
+  background: linear-gradient(
+    145deg,
+    var(--surface-elevated) 0%,
+    var(--surface-color) 100%
+  );
+  border: 2px solid var(--border-color);
+  cursor: pointer;
+  text-decoration: none;
+  transition:
+    transform 0.3s cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 0.3s ease,
+    box-shadow 0.3s ease;
+
+  // Hover state
+  &:hover:not(.disabled) {
+    transform: scale(1.08) translateY(-4px);
+    border-color: var(--accent-primary);
+    box-shadow:
+      0 8px 32px rgba(88, 166, 255, 0.25),
+      0 0 0 4px rgba(88, 166, 255, 0.1);
+
+    .button-glow {
+      opacity: 1;
+    }
+
+    .button-ring {
+      transform: scale(1.15);
+      opacity: 0.6;
+    }
+
+    .button-icon {
+      transform: scale(1.15);
+      color: var(--accent-primary);
+    }
+
+    .button-label {
+      color: var(--text-color);
+    }
+  }
+
+  // Click animation
+  &.animating {
+    transform: scale(0.95);
+    transition: transform 0.1s ease-out;
+  }
+
+  // Disabled state (Coming Soon)
+  &.disabled {
+    cursor: default;
+    opacity: 0.5;
+    border-color: var(--border-color);
+    background: linear-gradient(
+      145deg,
+      rgba(22, 27, 34, 0.6) 0%,
+      rgba(13, 17, 23, 0.6) 100%
+    );
+
+    .button-icon,
+    .button-label {
+      color: var(--text-muted);
+    }
+
+    .button-subtitle {
+      display: block;
+      font-size: 0.65rem;
+      color: var(--accent-secondary);
+      margin-top: 0.25rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      font-family: 'JetBrains Mono', monospace;
+    }
+  }
+}
+
+.button-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  text-align: center;
+  padding: 0.5rem;
+}
+
+.button-icon {
+  font-size: 1.75rem;
+  color: var(--accent-primary);
+  transition:
+    transform 0.3s cubic-bezier(0.23, 1, 0.32, 1),
+    color 0.3s ease;
+}
+
+.button-label {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+  transition: color 0.3s ease;
+  max-width: 90px;
+  line-height: 1.3;
+}
+
+// Glow effect on hover
+.button-glow {
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at center,
+    rgba(88, 166, 255, 0.15) 0%,
+    transparent 70%
+  );
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+  z-index: 0;
+}
+
+// Animated ring around button
+.button-ring {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2px solid var(--accent-secondary);
+  opacity: 0.3;
+  transition:
+    transform 0.4s cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 0.4s ease;
+  pointer-events: none;
+  z-index: 1;
+}
+
+// ===============================
+// RESPONSIVE: TABLET (768px+)
+// ===============================
+@media (min-width: 768px) {
+  .nav-button {
+    width: $button-size-tablet;
+    height: $button-size-tablet;
+  }
+
+  .button-icon {
+    font-size: 2rem;
+  }
+
+  .button-label {
+    font-size: 0.95rem;
+    max-width: 110px;
+  }
+
+  .button-content {
+    gap: 0.75rem;
+  }
+}
+
+// ===============================
+// RESPONSIVE: DESKTOP (1024px+)
+// ===============================
+@media (min-width: 1024px) {
+  .nav-button {
+    width: $button-size-desktop;
+    height: $button-size-desktop;
+  }
+
+  .button-icon {
+    font-size: 2.5rem;
+  }
+
+  .button-label {
+    font-size: 1.05rem;
+    max-width: 140px;
+  }
+
+  .button-content {
+    gap: 1rem;
+  }
+
+  .disabled .button-subtitle {
+    font-size: 0.7rem;
+  }
+}
+
+// ===============================
+// REDUCED MOTION
+// ===============================
+@media (prefers-reduced-motion: reduce) {
+  .nav-button {
+    transition: none;
+
+    &:hover:not(.disabled) {
+      transform: none;
+    }
+
+    &.animating {
+      transform: none;
+    }
+  }
+
+  .button-icon,
+  .button-label,
+  .button-glow,
+  .button-ring {
+    transition: none;
+  }
+}

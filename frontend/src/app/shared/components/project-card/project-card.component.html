@@ -1,0 +1,86 @@
+<article class="project-card" [class.expanded]="expanded">
+  <!-- Card Header (always visible) -->
+  <div class="card-header" (click)="toggleExpand()">
+    <div class="header-content">
+      <h3 class="project-title">{{ project.title }}</h3>
+      <p class="project-description">{{ project.description }}</p>
+
+      <!-- Tech tags -->
+      <div class="tech-tags">
+        <span *ngFor="let tech of project.technologies.slice(0, 5)" class="tech-tag">
+          {{ tech }}
+        </span>
+        <span *ngIf="project.technologies.length > 5" class="tech-tag more">
+          +{{ project.technologies.length - 5 }}
+        </span>
+      </div>
+    </div>
+
+    <button
+      class="expand-btn"
+      [attr.aria-expanded]="expanded"
+      [attr.aria-label]="expanded ? 'Collapse details' : 'Expand details'"
+      type="button"
+    >
+      <i class="bi" [class.bi-chevron-down]="!expanded" [class.bi-chevron-up]="expanded"></i>
+    </button>
+  </div>
+
+  <!-- Expanded Content -->
+  <div
+    class="card-expanded"
+    [@expandContent]="expanded ? 'expanded' : 'collapsed'"
+    [attr.aria-hidden]="!expanded"
+  >
+    <div class="expanded-inner">
+      <!-- Long description if available -->
+      <p *ngIf="project.longDescription" class="long-description">
+        {{ project.longDescription }}
+      </p>
+
+      <!-- All tech tags when expanded -->
+      <div *ngIf="project.technologies.length > 5" class="all-tech-tags">
+        <span class="tech-label">Full stack:</span>
+        <div class="tech-tags">
+          <span *ngFor="let tech of project.technologies" class="tech-tag">
+            {{ tech }}
+          </span>
+        </div>
+      </div>
+
+      <!-- Action buttons -->
+      <div class="card-actions">
+        <a
+          *ngIf="project.githubUrl"
+          [href]="project.githubUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-secondary"
+        >
+          <i class="bi bi-github"></i>
+          <span>Source</span>
+        </a>
+
+        <button
+          *ngIf="isMazeProject"
+          (click)="onViewDemo($event)"
+          class="btn btn-primary"
+        >
+          <i class="bi bi-play-fill"></i>
+          <span>Try Demo</span>
+        </button>
+
+        <a
+          *ngIf="project.demoUrl && !isMazeProject"
+          [href]="project.demoUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-primary"
+        >
+          <i class="bi bi-box-arrow-up-right"></i>
+          <span>Live Demo</span>
+        </a>
+      </div>
+    </div>
+  </div>
+</article>

@@ -1,0 +1,105 @@
+<article class="publication-card" [class.expanded]="expanded">
+  <!-- Year Badge - Timeline Marker -->
+  <div class="year-badge-wrapper">
+    <div class="year-badge">{{ publication.year }}</div>
+  </div>
+
+  <!-- Card Content -->
+  <div class="card-content">
+    <!-- Card Header (always visible) -->
+    <div class="card-header" (click)="toggleExpand()">
+      <div class="header-content">
+        <div class="pub-meta">
+          <span class="pub-year">{{ publication.year }}</span>
+          <span *ngIf="publication.journal" class="pub-journal">{{ publication.journal }}</span>
+          <span *ngIf="publication.meeting && !publication.journal" class="pub-journal">{{ publication.meeting }}</span>
+        </div>
+
+        <h3 class="pub-title">{{ publication.title }}</h3>
+
+        <p class="pub-authors" [innerHTML]="getFormattedAuthors()"></p>
+      </div>
+
+      <button
+        class="expand-btn"
+        [attr.aria-expanded]="expanded"
+        [attr.aria-label]="expanded ? 'Collapse abstract' : 'Show abstract'"
+        type="button"
+      >
+        <i class="bi" [class.bi-chevron-down]="!expanded" [class.bi-chevron-up]="expanded"></i>
+      </button>
+    </div>
+
+    <!-- Expanded Content -->
+    <div
+      class="card-expanded"
+      [@expandContent]="expanded ? 'expanded' : 'collapsed'"
+      [attr.aria-hidden]="!expanded"
+    >
+      <div class="expanded-inner">
+        <!-- Abstract -->
+        <div class="abstract-section">
+          <h4 class="section-label">Abstract</h4>
+          <p class="abstract-text">{{ publication.abstract }}</p>
+        </div>
+
+        <!-- Images (if available and showImages is true) -->
+        <div *ngIf="showImages && (publication.imageSrc || publication.imageSrc2)" class="images-section">
+          <div class="image-grid">
+            <img
+              *ngIf="publication.imageSrc"
+              [src]="publication.imageSrc"
+              [alt]="'Figure from ' + publication.title"
+              class="pub-image"
+              loading="lazy"
+            >
+            <img
+              *ngIf="publication.imageSrc2"
+              [src]="publication.imageSrc2"
+              [alt]="'Figure from ' + publication.title"
+              class="pub-image"
+              loading="lazy"
+            >
+          </div>
+        </div>
+
+        <!-- Video (if available) -->
+        <div *ngIf="publication.videoSrc" class="video-section">
+          <video
+            [src]="publication.videoSrc"
+            controls
+            class="pub-video"
+            preload="metadata"
+          >
+            Your browser does not support the video tag.
+          </video>
+        </div>
+
+        <!-- Action buttons -->
+        <div class="card-actions">
+          <a
+            *ngIf="publication.journalLink"
+            [href]="getJournalUrl()"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-secondary"
+          >
+            <i class="bi bi-journal-text"></i>
+            <span>View in Journal</span>
+          </a>
+
+          <a
+            *ngIf="publication.directDownload"
+            [href]="publication.directDownload"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-primary"
+          >
+            <i class="bi bi-download"></i>
+            <span>Download PDF</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</article>

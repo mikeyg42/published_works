@@ -1,0 +1,57 @@
+<div class="maze-showcase">
+  <!-- Back Navigation -->
+  <a routerLink="/" class="back-link" aria-label="Back to home">
+    <i class="bi bi-arrow-left"></i>
+    <span>Back</span>
+  </a>
+
+  <!-- Toggle Info Button -->
+  <button
+    class="info-toggle"
+    (click)="toggleInfo()"
+    [attr.aria-expanded]="showInfo"
+    aria-label="Toggle project information"
+  >
+    <i class="bi" [class.bi-info-circle]="!showInfo" [class.bi-x-lg]="showInfo"></i>
+  </button>
+
+  <!-- Full-Viewport Maze -->
+  <div class="maze-container">
+    <app-hex-maze></app-hex-maze>
+  </div>
+
+  <!-- Info Overlay -->
+  <div class="maze-info" [class.visible]="showInfo">
+    <div class="info-content">
+      <h1 class="project-title">Hexagonal Maze Solver</h1>
+      <p class="project-tagline">Full-stack constraint programming visualization</p>
+
+      <div class="tech-stack">
+        <span *ngFor="let tech of technologies" class="tech-badge">{{ tech }}</span>
+      </div>
+
+      <div class="project-description">
+        <p>
+          This project demonstrates constraint programming applied to maze pathfinding,
+          with GPU-accelerated rendering via WebGPU path tracing.
+        </p>
+        <p>
+          The backend uses Google OR-Tools CP-SAT solver with Rust optimization,
+          while the frontend renders results with Three.js and custom WGSL shaders.
+        </p>
+      </div>
+
+      <div class="project-links">
+        <a
+          href="https://github.com/mikeyg42"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-secondary"
+        >
+          <i class="bi bi-github"></i>
+          <span>View Source</span>
+        </a>
+      </div>
+    </div>
+  </div>
+</div>

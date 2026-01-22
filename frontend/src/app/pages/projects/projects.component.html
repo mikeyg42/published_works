@@ -1,0 +1,41 @@
+<main class="projects-page">
+  <!-- Page Header -->
+  <header class="page-header animate-on-scroll">
+    <h1 class="page-title">
+      <span class="title-accent">//</span> Projects
+    </h1>
+    <p class="page-subtitle">Software engineering and data science projects</p>
+  </header>
+
+  <!-- Featured Projects -->
+  <section class="featured-section" *ngIf="featuredProjects.length > 0">
+    <h2 class="section-title animate-on-scroll">Featured Work</h2>
+    <div class="projects-grid stagger-children">
+      <app-project-card
+        *ngFor="let project of featuredProjects"
+        [project]="project"
+        [isMazeProject]="project.id === 'maze-solver'"
+        (viewDemo)="navigateToMaze()"
+      ></app-project-card>
+    </div>
+  </section>
+
+  <!-- Other Projects -->
+  <section class="other-section" *ngIf="otherProjects.length > 0">
+    <h2 class="section-title animate-on-scroll">Other Projects</h2>
+    <div class="projects-grid stagger-children">
+      <app-project-card
+        *ngFor="let project of otherProjects"
+        [project]="project"
+      ></app-project-card>
+    </div>
+  </section>
+
+  <!-- Back to Home -->
+  <nav class="back-nav">
+    <a routerLink="/" class="back-link">
+      <i class="bi bi-arrow-left"></i>
+      <span>Back to Home</span>
+    </a>
+  </nav>
+</main>

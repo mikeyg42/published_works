@@ -1,0 +1,46 @@
+<!-- Mobile hamburger button -->
+<button class="hamburger"
+        (click)="toggleMenu()"
+        [class.active]="isMenuOpen"
+        [attr.aria-expanded]="isMenuOpen"
+        aria-controls="main-navigation"
+        aria-label="Toggle navigation">
+  <span></span>
+  <span></span>
+  <span></span>
+</button>
+
+<!-- Navigation container -->
+<nav id="main-navigation" class="nav-container" [class.open]="isMenuOpen">
+  <!-- Logo/Name (visible on desktop) -->
+  <a routerLink="/" class="nav-brand" (click)="closeMenu()">
+    MG
+  </a>
+
+  <!-- Navigation links -->
+  <ul class="nav-links">
+    <li *ngFor="let link of navLinks">
+      <a [routerLink]="link.path"
+         [class.active]="isActive(link)"
+         (click)="closeMenu()">
+         <i [class]="'bi ' + link.icon"></i>
+         <span>{{ link.label }}</span>
+      </a>
+    </li>
+  </ul>
+
+  <!-- Social links (in mobile menu) -->
+  <div class="nav-social">
+    <a href="https://github.com/mikeyg42" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
+      <i class="bi bi-github"></i>
+    </a>
+    <a href="https://linkedin.com/in/mikeyg42" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn">
+      <i class="bi bi-linkedin"></i>
+    </a>
+  </div>
+</nav>
+
+<!-- Overlay for mobile menu -->
+<div class="nav-overlay"
+     *ngIf="isMenuOpen"
+     (click)="closeMenu()"></div>

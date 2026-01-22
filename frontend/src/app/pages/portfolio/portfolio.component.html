@@ -1,0 +1,75 @@
+<div class="page-container">
+  <!-- Page header -->
+  <header class="page-header">
+    <h1>Portfolio</h1>
+    <p>Selected projects showcasing software engineering and research work</p>
+  </header>
+
+  <!-- Featured projects -->
+  <section class="featured-section" *ngIf="featuredProjects.length > 0">
+    <h2>Featured Projects</h2>
+    <div class="projects-grid featured">
+      <article *ngFor="let project of featuredProjects" class="project-card featured">
+        <div class="project-image" *ngIf="project.imageUrl">
+          <img [src]="project.imageUrl" [alt]="project.title">
+        </div>
+        <div class="project-content">
+          <h3>{{ project.title }}</h3>
+          <p>{{ project.description }}</p>
+          <div class="tech-stack">
+            <span *ngFor="let tech of project.technologies" class="tech-badge">
+              {{ tech }}
+            </span>
+          </div>
+          <div class="project-links">
+            <a *ngIf="project.demoUrl"
+               [href]="project.demoUrl"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="btn btn-primary">
+              <i class="bi bi-box-arrow-up-right"></i> View Demo
+            </a>
+            <a *ngIf="project.githubUrl"
+               [href]="project.githubUrl"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="btn btn-secondary">
+              <i class="bi bi-github"></i> View Code
+            </a>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- Other projects -->
+  <section class="projects-section" *ngIf="otherProjects.length > 0">
+    <h2>Other Projects</h2>
+    <div class="projects-grid">
+      <article *ngFor="let project of otherProjects" class="project-card">
+        <h3>{{ project.title }}</h3>
+        <p>{{ project.description }}</p>
+        <div class="tech-stack">
+          <span *ngFor="let tech of project.technologies" class="tech-badge">
+            {{ tech }}
+          </span>
+        </div>
+        <div class="project-links">
+          <a *ngIf="project.demoUrl" [href]="project.demoUrl" target="_blank" rel="noopener noreferrer">
+            Demo <i class="bi bi-arrow-right"></i>
+          </a>
+          <a *ngIf="project.githubUrl" [href]="project.githubUrl" target="_blank" rel="noopener noreferrer">
+            Code <i class="bi bi-arrow-right"></i>
+          </a>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- Coming soon message if no projects -->
+  <div class="empty-state" *ngIf="projects.length === 0">
+    <i class="bi bi-folder"></i>
+    <h3>Projects Coming Soon</h3>
+    <p>Check back later for updates!</p>
+  </div>
+</div>

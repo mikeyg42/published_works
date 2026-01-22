@@ -1,0 +1,67 @@
+.social-links {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.social-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid var(--border-color, #30363D);
+  border-radius: 8px;
+  color: var(--text-muted, #8B949E);
+  text-decoration: none;
+  transition: all 0.25s ease;
+
+  &:hover {
+    color: var(--accent-primary, #58A6FF);
+    border-color: var(--accent-primary, #58A6FF);
+    background: var(--hover-bg, rgba(88, 166, 255, 0.1));
+    transform: translateY(-2px);
+  }
+}
+
+// Size variants
+.size-small {
+  gap: 0.5rem;
+
+  .social-link {
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+
+    i {
+      font-size: 1rem;
+    }
+  }
+}
+
+.size-medium {
+  gap: 0.75rem;
+
+  .social-link {
+    width: 42px;
+    height: 42px;
+    border-radius: 8px;
+
+    i {
+      font-size: 1.25rem;
+    }
+  }
+}
+
+.size-large {
+  gap: 1rem;
+
+  .social-link {
+    width: 52px;
+    height: 52px;
+    border-radius: 10px;
+
+    i {
+      font-size: 1.5rem;
+    }
+  }
+}
