@@ -1,0 +1,14 @@
+# GPU Proxy Function Deployment Info
+# Generated: Sun Jan 25 08:41:52 PM EST 2026
+
+FUNCTION_NAME=gpu-renderer-proxy
+FUNCTION_URL=https://us-central1-resume-page-430800.cloudfunctions.net/gpu-renderer-proxy
+PROJECT_ID=resume-page-430800
+REGION=us-central1
+GPU_VM_ZONE=us-east4-a
+GPU_VM_NAME=gpu-renderer-vm
+
+# Test commands:
+# curl https://us-central1-resume-page-430800.cloudfunctions.net/gpu-renderer-proxy/health
+# curl https://us-central1-resume-page-430800.cloudfunctions.net/gpu-renderer-proxy/warmup
+# curl -X POST https://us-central1-resume-page-430800.cloudfunctions.net/gpu-renderer-proxy/render -H "Content-Type: application/json" -d '{...}'
