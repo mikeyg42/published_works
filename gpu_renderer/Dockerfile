@@ -4,7 +4,7 @@ FROM ubuntu:22.04
 # Set non-interactive mode for apt
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Install system dependencies including Vulkan support
+# Install system dependencies including Vulkan support and FFmpeg
 RUN apt-get update && apt-get install -y \
     curl \
     build-essential \
@@ -12,6 +12,7 @@ RUN apt-get update && apt-get install -y \
     libssl-dev \
     ca-certificates \
     libvulkan1 \
+    ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Rust
@@ -22,7 +23,7 @@ ENV PATH="/root/.cargo/bin:${PATH}"
 WORKDIR /app
 
 # Copy Cargo files and source
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml ./
 COPY src ./src
 
 # Build the release binary
@@ -38,5 +39,5 @@ EXPOSE 8080
 # Create directory for output
 RUN mkdir -p /app/output
 
-# Set the binary as entrypoint
-CMD ["./target/release/maze-gpu-renderer"]
+# Set the binary as entrypoint with server mode and Vulkan backend
+CMD ["./target/release/maze-gpu-renderer", "--server", "--vulkan"]

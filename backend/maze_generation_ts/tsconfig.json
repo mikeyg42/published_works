@@ -11,6 +11,8 @@
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true
   },
+  "include": ["maze-generator.ts"],
+  "exclude": ["maze-generator.service.ts", "node_modules", "dist"],
   "ts-node": {
     "esm": false,
     "compilerOptions": {

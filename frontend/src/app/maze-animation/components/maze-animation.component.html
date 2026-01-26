@@ -1,0 +1,47 @@
+<div class="maze-animation-container">
+  <div class="animation-wrapper">
+    <!-- Loading State -->
+    <div *ngIf="loading" class="loading-overlay">
+      <div class="loading-content">
+        <div class="spinner"></div>
+        <h2>{{ statusMessage }}</h2>
+        <div class="progress-bar">
+          <div class="progress-fill" [style.width.%]="progress"></div>
+        </div>
+        <p class="progress-text">{{ progress }}%</p>
+        <p class="info-text">Rendering maze animation with GPU acceleration...</p>
+      </div>
+    </div>
+
+    <!-- Error State -->
+    <div *ngIf="error && !loading" class="error-overlay">
+      <div class="error-content">
+        <h2>❌ Error</h2>
+        <p>{{ error }}</p>
+        <button class="retry-button" (click)="retryLoad()">Retry</button>
+      </div>
+    </div>
+
+    <!-- Video Player -->
+    <video
+      #videoPlayer
+      *ngIf="videoUrl && !loading && !error"
+      [src]="videoUrl"
+      class="cube-video"
+      autoplay
+      loop
+      muted
+      playsinline
+      (loadeddata)="onVideoLoaded()"
+      (error)="onVideoError($event)">
+      Your browser does not support the video tag.
+    </video>
+
+    <!-- Video Info -->
+    <div *ngIf="videoUrl && !loading && !error" class="video-info">
+      <h3>✅ Maze Animation</h3>
+      <p>Animated hexagonal maze path-solving, rendered with Vulkan GPU acceleration</p>
+      <p class="tech-stack">WGPU → FFmpeg → H.264 MP4 → Browser</p>
+    </div>
+  </div>
+</div>

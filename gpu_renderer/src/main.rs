@@ -5,7 +5,7 @@ use anyhow::{anyhow, Context, Result};
 use bytemuck::{Pod, Zeroable};
 use clap::Parser;
 use image::{ImageBuffer, ImageFormat, Rgba};
-use log::{info, warn};
+use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use tokio::io::AsyncWriteExt;
@@ -23,10 +23,20 @@ mod http_server;
 mod animation;
 mod animated_renderer;
 mod material_loader;
+mod cube_test;
+#[cfg(feature = "ai-diagnosis")]
+mod claude_agent;
+#[cfg(feature = "ai-diagnosis")]
+mod ai_error_handler;
+mod types;
 
 use crate::error_handling::{padded_bytes_per_row, unpad_rows, validate_format_features};
 use crate::animated_renderer::AnimatedPathTracer;
 use crate::material_loader::MaterialRegistry;
+use crate::cube_test::CubeTestRenderer;
+#[cfg(feature = "ai-diagnosis")]
+use crate::ai_error_handler::{AiResultExt, initialize_ai_error_handler, diagnose_and_print};
+use crate::types::{MazeData, MazeCell, Point3, MazeDimensions};
 
 /// === TUNE HERE if your WGSL expects different bindings/workgroup size ===
 const WORKGROUP_X: u32 = 8;
@@ -93,6 +103,10 @@ pub struct Args {
     /// Load and test PBR materials from material_textures directory
     #[arg(long)]
     pub test_materials: bool,
+
+    /// Render a simple rotating cube test (validates pipeline)
+    #[arg(long)]
+    pub cube_test: bool,
 }
 
 impl Args {
@@ -109,48 +123,14 @@ impl Args {
             server: false,
             animated: true, // Enable animations for streaming
             test_materials: false,
+            cube_test: false,
         }
     }
 }
 
-/// Maze data (kept public for server to reuse)
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct MazeData {
-    #[serde(rename = "hexagons")]
-    pub cells: Vec<MazeCell>,
-    #[serde(rename = "graph")]
-    pub connectivity: Vec<Vec<i32>>,
-    pub solution: Option<Vec<String>>,
-    pub dimensions: MazeDimensions,
-}
+// Maze data types are now imported from types.rs module
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MazeCell {
-    pub id: String,
-    pub q: i32,
-    pub r: i32,
-    pub s: i32,
-    pub center: Point3,
-    #[serde(rename = "isWall")]
-    pub is_wall: bool,
-    pub vertices: Vec<Point3>,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-pub struct Point3 {
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default)]
-pub struct MazeDimensions {
-    pub width: i32,
-    pub height: i32,
-    pub depth: i32,
-}
-
-/// 256B std140-like uniform layout (matches WGSL expectations)
+/// 272B uniform layout (matches WGSL expectations with proper alignment)
 #[repr(C, align(16))]
 #[derive(Debug, Copy, Clone, Pod, Zeroable)]
 struct Uniforms {
@@ -172,18 +152,23 @@ struct Uniforms {
     // 64..72
     time: f32,
     aspect_ratio: f32,
-    // 72..256
-    _reserved1: [f32; 32],
-    _reserved2: [f32; 14],
+    // 72..80 - padding for array alignment
+    _pad3: [f32; 2],
+    // 80..256 - array<vec4<f32>, 11> = 11 * 16 bytes
+    _reserved: [[f32; 4]; 11],
+    // 256..264 - vec2<f32>
+    _reserved2: [f32; 2],
+    // 264..272 - final padding to 16-byte boundary
+    _pad4: [f32; 2],
 }
 impl Default for Uniforms {
     fn default() -> Self {
         Self {
-            camera_position: [0.0, 1.0, 3.0],
+            camera_position: [0.0, 5.0, 0.0],  // Above maze on Y axis
             _pad0: 0.0,
-            camera_direction: [0.0, 0.0, -1.0],
+            camera_direction: [0.0, -1.0, 0.0],  // Looking down at XZ plane
             _pad1: 0.0,
-            camera_up: [0.0, 1.0, 0.0],
+            camera_up: [0.0, 0.0, -1.0],  // Z is "up" in screen space
             _pad2: 0.0,
             camera_fov: 45.0,
             environment_intensity: 1.0,
@@ -191,8 +176,10 @@ impl Default for Uniforms {
             seed: 0,
             time: 0.0,
             aspect_ratio: 1.0,
-            _reserved1: [0.0; 32],
-            _reserved2: [0.0; 14],
+            _pad3: [0.0; 2],
+            _reserved: [[0.0; 4]; 11],
+            _reserved2: [0.0; 2],
+            _pad4: [0.0; 2],
         }
     }
 }
@@ -283,10 +270,33 @@ impl PathTracer {
                 None,
             )
             .await
-            .context("Failed to create device")?;
+            .context("Failed to create GPU device")?;
 
         let device = Arc::new(device);
         let queue = Arc::new(queue);
+
+        // Set up device error handler
+        #[cfg(feature = "ai-diagnosis")]
+        {
+            device.on_uncaptured_error(Box::new(|error| {
+                let error_msg = format!("{:?}", error);
+                error!("🔴 WebGPU Error: {}", error_msg);
+
+                // Spawn AI diagnosis in background
+                let error_msg_clone = error_msg.clone();
+                tokio::spawn(async move {
+                    use crate::ai_error_handler::diagnose_and_print;
+                    let err = anyhow::anyhow!("WebGPU error: {}", error_msg_clone);
+                    diagnose_and_print(&err).await;
+                });
+            }));
+        }
+        #[cfg(not(feature = "ai-diagnosis"))]
+        {
+            device.on_uncaptured_error(Box::new(|error| {
+                error!("WebGPU Error: {:?}", error);
+            }));
+        }
 
         // Validate formats we rely on
         validate_format_features(&device, wgpu::TextureFormat::Rgba32Float, "STORAGE_READ_WRITE")
@@ -315,7 +325,7 @@ impl PathTracer {
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
-                        min_binding_size: Some(NonZeroU64::new(256).unwrap()),
+                        min_binding_size: Some(NonZeroU64::new(272).unwrap()),
                     },
                     count: None,
                 },
@@ -412,7 +422,7 @@ impl PathTracer {
         uniforms.time = 0.0;
 
         const UNIFORM_SIZE: u64 = std::mem::size_of::<Uniforms>() as u64;
-        static_assertions::const_assert_eq!(UNIFORM_SIZE, 256);
+        static_assertions::const_assert_eq!(UNIFORM_SIZE, 272);
 
         let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Uniforms"),
@@ -606,11 +616,27 @@ impl PathTracer {
         let mut mats = Vec::<f32>::new();
 
         for cell in &maze.cells {
-            if cell.vertices.len() < 3 {
+            let n = cell.vertices.len();
+            if n < 3 {
                 continue;
             }
             let c = [cell.center.x, cell.center.y, cell.center.z];
-            for i in 1..(cell.vertices.len() - 1) {
+
+            // Material based on cell type:
+            // Walls: Vibrant orange/gold (fully diffuse to show color clearly)
+            // Navigable: Dark matte
+            let material = if cell.is_wall {
+                // Bright orange-gold: albedo=(1.0, 0.6, 0.1), metallic=0, roughness=1.0, emissive=0
+                // Fully diffuse so the color is visible
+                [1.0, 0.6, 0.1, 0.0, 1.0, 0.0]
+            } else {
+                // Dark matte: albedo=(0.05, 0.05, 0.08), metallic=0, roughness=1.0, emissive=0
+                [0.05, 0.05, 0.08, 0.0, 1.0, 0.0]
+            };
+
+            // Fan triangulation: create n triangles from center to each edge
+            for i in 0..n {
+                let next = (i + 1) % n;
                 let a = c;
                 let b = [
                     cell.vertices[i].x,
@@ -618,21 +644,21 @@ impl PathTracer {
                     cell.vertices[i].z,
                 ];
                 let d = [
-                    cell.vertices[i + 1].x,
-                    cell.vertices[i + 1].y,
-                    cell.vertices[i + 1].z,
+                    cell.vertices[next].x,
+                    cell.vertices[next].y,
+                    cell.vertices[next].z,
                 ];
                 verts.extend_from_slice(&a);
                 verts.extend_from_slice(&b);
                 verts.extend_from_slice(&d);
 
-                // flat normal (upwards as a placeholder)
-                norms.extend_from_slice(&[0.0, 0.0, 1.0]);
-                norms.extend_from_slice(&[0.0, 0.0, 1.0]);
-                norms.extend_from_slice(&[0.0, 0.0, 1.0]);
+                // flat normal pointing up (+Y) for XZ plane geometry
+                norms.extend_from_slice(&[0.0, 1.0, 0.0]);
+                norms.extend_from_slice(&[0.0, 1.0, 0.0]);
+                norms.extend_from_slice(&[0.0, 1.0, 0.0]);
 
-                // simple material
-                mats.extend_from_slice(&[0.8, 0.8, 0.8, 0.0, 0.5, 0.0]);
+                // Material for this triangle
+                mats.extend_from_slice(&material);
             }
         }
 
@@ -919,9 +945,41 @@ impl PathTracer {
             label: Some("Gradient WGSL"),
             source: wgpu::ShaderSource::Wgsl(GRADIENT_TEST_WGSL.into()),
         });
+
+        // Create specific bind group layout for gradient test (only needs output texture at binding 0)
+        let gradient_bgl = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Gradient BGL"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                },
+            ],
+        });
+
+        // Create bind group with just the output texture
+        let gradient_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Gradient BG"),
+            layout: &gradient_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(
+                        &self.output.create_view(&Default::default()),
+                    ),
+                },
+            ],
+        });
+
         let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Gradient PL"),
-            bind_group_layouts: &[&self.compute_bgl],
+            bind_group_layouts: &[&gradient_bgl],
             push_constant_ranges: &[],
         });
         let pipeline = self
@@ -946,7 +1004,7 @@ impl PathTracer {
                 timestamp_writes: None,
             });
             pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, &self.compute_bgs[self.ping], &[]);
+            pass.set_bind_group(0, &gradient_bg, &[]);
             let gx = (self.width + WORKGROUP_X - 1) / WORKGROUP_X;
             let gy = (self.height + WORKGROUP_Y - 1) / WORKGROUP_Y;
             pass.dispatch_workgroups(gx, gy, 1);
@@ -1063,6 +1121,12 @@ async fn main() -> Result<()> {
     let args = Args::parse();
     info!("Starting with {args:?}");
 
+    // Initialize AI-powered error diagnosis (development builds only)
+    #[cfg(feature = "ai-diagnosis")]
+    {
+        initialize_ai_error_handler().await;
+    }
+
     if args.server {
         info!("HTTP server mode on :3030");
         return http_server::start_server().await;
@@ -1071,6 +1135,30 @@ async fn main() -> Result<()> {
     // Test material loading if requested
     if args.test_materials {
         return test_material_loading(&args).await;
+    }
+
+    // Cube test mode - simple rotating cube for pipeline validation
+    if args.cube_test {
+        info!("Running cube test (rotating wireframe cube)");
+        let mut cube_renderer = CubeTestRenderer::new(args.width, args.height, args.vulkan).await?;
+
+        // Render animated cube (3 seconds at 30fps = 90 frames)
+        let start = Instant::now();
+        for i in 0..90 {
+            let time = i as f32 / 30.0; // 30 fps
+            cube_renderer.render_frame(time)?;
+
+            if i % 15 == 0 {
+                info!("Cube test frame {}/90 ({:.1}s)", i, time);
+            }
+        }
+
+        let elapsed = start.elapsed();
+        info!("Cube test complete in {:?} ({:.1} fps)", elapsed, 90.0 / elapsed.as_secs_f64());
+
+        cube_renderer.save_image(&args.output).await?;
+        info!("Cube test image saved to {}", args.output.display());
+        return Ok(());
     }
 
     if args.animated {

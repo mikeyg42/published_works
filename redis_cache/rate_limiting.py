@@ -84,60 +84,74 @@ class AdaptiveRateLimiter:
 
         Returns:
             RateLimitResult with status and metadata
+
+        Note:
+            Fails open - if Redis is unavailable, allows the request rather than blocking traffic.
         """
         hashed_id = self._hash_identifier(identifier)
 
-        # Check if client is blocked (circuit breaker)
-        if await self._is_blocked(hashed_id):
-            return RateLimitResult(
-                status=RateLimitStatus.BLOCKED,
-                requests_remaining=0,
-                reset_after_seconds=self.block_duration,
-                retry_after=self.block_duration,
-                message="Too many violations. Please try again later."
+        try:
+            # Check if client is blocked (circuit breaker)
+            if await self._is_blocked(hashed_id):
+                return RateLimitResult(
+                    status=RateLimitStatus.BLOCKED,
+                    requests_remaining=0,
+                    reset_after_seconds=self.block_duration,
+                    retry_after=self.block_duration,
+                    message="Too many violations. Please try again later."
+                )
+
+            # Get limits for operation
+            limits = self.limits.get(operation, self.limits["default"])
+
+            # Check both minute and hour windows
+            minute_result = await self._check_window(
+                hashed_id, operation, "minute",
+                limits["per_minute"], 60, cost
             )
 
-        # Get limits for operation
-        limits = self.limits.get(operation, self.limits["default"])
+            if not minute_result[0]:
+                # Record violation for circuit breaker
+                await self._record_violation(hashed_id)
 
-        # Check both minute and hour windows
-        minute_result = await self._check_window(
-            hashed_id, operation, "minute",
-            limits["per_minute"], 60, cost
-        )
+                return RateLimitResult(
+                    status=RateLimitStatus.THROTTLED,
+                    requests_remaining=minute_result[1],
+                    reset_after_seconds=minute_result[2],
+                    retry_after=minute_result[2],
+                    message=f"Rate limit exceeded. Max {limits['per_minute']}/minute"
+                )
 
-        if not minute_result[0]:
-            # Record violation for circuit breaker
-            await self._record_violation(hashed_id)
-
-            return RateLimitResult(
-                status=RateLimitStatus.THROTTLED,
-                requests_remaining=minute_result[1],
-                reset_after_seconds=minute_result[2],
-                retry_after=minute_result[2],
-                message=f"Rate limit exceeded. Max {limits['per_minute']}/minute"
+            hour_result = await self._check_window(
+                hashed_id, operation, "hour",
+                limits["per_hour"], 3600, cost
             )
 
-        hour_result = await self._check_window(
-            hashed_id, operation, "hour",
-            limits["per_hour"], 3600, cost
-        )
+            if not hour_result[0]:
+                return RateLimitResult(
+                    status=RateLimitStatus.THROTTLED,
+                    requests_remaining=hour_result[1],
+                    reset_after_seconds=hour_result[2],
+                    retry_after=hour_result[2],
+                    message=f"Hourly limit exceeded. Max {limits['per_hour']}/hour"
+                )
 
-        if not hour_result[0]:
+            # Request allowed
             return RateLimitResult(
-                status=RateLimitStatus.THROTTLED,
-                requests_remaining=hour_result[1],
-                reset_after_seconds=hour_result[2],
-                retry_after=hour_result[2],
-                message=f"Hourly limit exceeded. Max {limits['per_hour']}/hour"
+                status=RateLimitStatus.ALLOWED,
+                requests_remaining=min(minute_result[1], hour_result[1]),
+                reset_after_seconds=minute_result[2]
             )
 
-        # Request allowed
-        return RateLimitResult(
-            status=RateLimitStatus.ALLOWED,
-            requests_remaining=min(minute_result[1], hour_result[1]),
-            reset_after_seconds=minute_result[2]
-        )
+        except Exception as e:
+            # Fail-open: allow the request if Redis is down or misbehaving
+            logger.warning(f"Rate limiting failure for {identifier}: {e}")
+            return RateLimitResult(
+                status=RateLimitStatus.ALLOWED,
+                requests_remaining=-1,
+                reset_after_seconds=0,
+                message="Rate limiting temporarily unavailable; allowing request."
+            )
 
     async def _check_window(
         self,

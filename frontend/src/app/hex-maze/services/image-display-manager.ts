@@ -1,15 +1,20 @@
-import { Injectable, NgZone } from '@angular/core';
+import { Injectable, NgZone, inject, PLATFORM_ID } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
 
 /**
  * ImageDisplayManager - Simple image display for GPU-rendered maze images
  *
  * This class replaces the complex MazeSceneManager for displaying
  * pre-rendered images from the Cloud Run GPU renderer.
+ *
+ * Note: This service should only be used in browser environments.
+ * Components using this service should have ngSkipHydration: 'true' set.
  */
 @Injectable({
   providedIn: 'root'
 })
 export class ImageDisplayManager {
+  private platformId = inject(PLATFORM_ID);
   private container: HTMLElement | null = null;
   private imageElement: HTMLImageElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -18,9 +23,14 @@ export class ImageDisplayManager {
   constructor(private ngZone: NgZone) {}
 
   /**
-   * Initialize the image display with a container element
+   * Initialize the image display with a container element (browser only)
    */
   async initialize(container: HTMLElement): Promise<boolean> {
+    if (!isPlatformBrowser(this.platformId)) {
+      console.warn('ImageDisplayManager.initialize() called in non-browser environment');
+      return false;
+    }
+
     try {
       console.log('Initializing ImageDisplayManager...');
       this.container = container;
@@ -82,10 +92,10 @@ export class ImageDisplayManager {
   }
 
   /**
-   * Show a placeholder or loading state
+   * Show a placeholder or loading state (browser only)
    */
   showPlaceholder(message: string = 'Generating maze...'): void {
-    if (!this.container) return;
+    if (!isPlatformBrowser(this.platformId) || !this.container) return;
 
     // Create loading placeholder
     const placeholder = document.createElement('div');

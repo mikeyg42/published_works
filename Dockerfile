@@ -46,9 +46,10 @@ RUN pip install --no-cache-dir /wheels/*.whl
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Install Node.js dependencies for maze generation
-COPY backend/maze_generation_ts/package.json ./backend/maze_generation_ts/
-RUN cd backend/maze_generation_ts && npm install
+# Install Node.js dependencies for maze generation and precompile TypeScript
+COPY backend/maze_generation_ts/package.json backend/maze_generation_ts/tsconfig.json ./backend/maze_generation_ts/
+COPY backend/maze_generation_ts/maze-generator.ts ./backend/maze_generation_ts/
+RUN cd backend/maze_generation_ts && npm install && npm run build
 
 # Now copy the rest of your app sources and install the package itself
 COPY . .

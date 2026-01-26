@@ -1,20 +1,23 @@
 <!-- hex-maze.component.html -->
 <div class="maze-container">
+  <!-- Screen reader description for accessibility -->
+  <div class="sr-only" role="region" aria-label="Animated hexagonal maze visualization">
+    Animated hexagonal maze used as decorative background.
+    This is a dynamically generated visualization that regenerates with different patterns.
+  </div>
+
   <div class="loading-overlay" *ngIf="isLoading">
     <div class="spinner"></div>
   </div>
-  <button [disabled]="isAnimating || isGenerating || isLoading">
-    {{ isGenerating ? 'Generating…' : 'Regenerate Map' }}
-  </button>
- 
-  <div #mazeCanvas class="maze-canvas debug-border" [style.min-width.px]="canvasWidth"></div>
-  
+
+  <div #mazeCanvas class="maze-canvas" [style.min-width.px]="canvasWidth"></div>
+
   <div class="controls" *ngIf="initialized">
-    <button (click)="onClick()" [disabled]="isAnimating || isLoading" aria-label="Regenerate maze">
+    <button (click)="onClick()" [disabled]="isAnimating || isLoading" aria-label="Regenerate maze animation">
       {{ isLoading ? 'Generating...' : 'Regenerate Map' }}
     </button>
   </div>
-  
-  <div class="status" *ngIf="statusMessage">{{ statusMessage }}</div>
-  
+
+  <div class="status" *ngIf="statusMessage" role="status" aria-live="polite">{{ statusMessage }}</div>
+
 </div>

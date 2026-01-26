@@ -47,6 +47,22 @@ from backend.models import (
     ErrorResponse,
 )
 
+
+def round_floats_to_int(obj: Any) -> Any:
+    """
+    Recursively round all float values to integers in a nested dict/list structure.
+    Pixel coordinates must be integers (discrete units).
+    Uses round() which is safe: round(int) == int, so double-rounding is fine.
+    """
+    if isinstance(obj, dict):
+        return {k: round_floats_to_int(v) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [round_floats_to_int(item) for item in obj]
+    elif isinstance(obj, float):
+        return round(obj)
+    else:
+        return obj
+
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,
@@ -96,40 +112,98 @@ def extract_request_info(http_request: Request, device_fingerprint: Optional[str
 async def lifespan(app: FastAPI):
     """
     Application lifespan manager - handles startup and shutdown
+    RALPH[myj:12] Added timeout protection for cold start initialization
     """
     # ========== STARTUP ==========
+    startup_start_time = time.time()
     try:
         logger.info("="*50)
         logger.info("Starting Backend Service #1")
+        logger.info(f"Startup timestamp: {datetime.datetime.utcnow().isoformat()}")
         logger.info("="*50)
-        
-        # Initialize Redis services (handles ALL Redis setup)
-        logger.info("Initializing Redis services...")
-        redis_services = await setup_redis()
-        
-        # Store Redis services in app state
-        app.state.redis = redis_services
-        app.state.cache = redis_services.cache
-        app.state.rate_limiter = redis_services.rate_limiter
-        app.state.maze_cache = redis_services.maze_cache
-        
-        # Log Redis status
-        if redis_services.is_available:
-            logger.info("✅ Redis services initialized successfully")
-        else:
-            logger.warning("⚠️ Redis unavailable - running in degraded mode")
-        
-        # Initialize maze solver
-        app.state.maze_solver = MazeSolver()
-        await app.state.maze_solver.start_queue_processor()
-        logger.info("✅ Maze solver initialized")
-        
+
+        # RALPH[myj:12] Initialize Redis services with timeout protection
+        redis_init_start = time.time()
+        logger.info("[STARTUP] Step 1/3: Initializing Redis services...")
+        try:
+            # 30-second timeout for Redis initialization to prevent cold start hang
+            redis_services = await asyncio.wait_for(
+                setup_redis(),
+                timeout=30.0
+            )
+            redis_init_duration = time.time() - redis_init_start
+            logger.info(f"[STARTUP] Redis initialization completed in {redis_init_duration:.2f}s")
+
+            # Store Redis services in app state
+            app.state.redis = redis_services
+            app.state.cache = redis_services.cache
+            app.state.rate_limiter = redis_services.rate_limiter
+            app.state.maze_cache = redis_services.maze_cache
+
+            # Log Redis status
+            if redis_services.is_available:
+                logger.info("✅ Redis services initialized successfully")
+            else:
+                logger.warning("⚠️ Redis unavailable - running in degraded mode")
+
+        except asyncio.TimeoutError:
+            # RALPH[myj:12] Graceful degradation on Redis timeout
+            redis_init_duration = time.time() - redis_init_start
+            logger.warning(f"[STARTUP] Redis initialization timed out after {redis_init_duration:.2f}s")
+            logger.warning("⚠️ Continuing startup without Redis (degraded mode)")
+
+            # Initialize app state with None values for graceful degradation
+            app.state.redis = None
+            app.state.cache = None
+            app.state.rate_limiter = None
+            app.state.maze_cache = None
+
+        except Exception as e:
+            redis_init_duration = time.time() - redis_init_start
+            logger.error(f"[STARTUP] Redis initialization failed after {redis_init_duration:.2f}s: {e}")
+            logger.warning("⚠️ Continuing startup without Redis (degraded mode)")
+
+            # Initialize app state with None values for graceful degradation
+            app.state.redis = None
+            app.state.cache = None
+            app.state.rate_limiter = None
+            app.state.maze_cache = None
+
+        # RALPH[myj:12] Initialize maze solver with timeout protection
+        solver_init_start = time.time()
+        logger.info("[STARTUP] Step 2/3: Initializing maze solver...")
+        try:
+            app.state.maze_solver = MazeSolver()
+            # 15-second timeout for queue processor initialization
+            await asyncio.wait_for(
+                app.state.maze_solver.start_queue_processor(),
+                timeout=15.0
+            )
+            solver_init_duration = time.time() - solver_init_start
+            logger.info(f"[STARTUP] Maze solver initialized in {solver_init_duration:.2f}s")
+            logger.info("✅ Maze solver initialized")
+
+        except asyncio.TimeoutError:
+            solver_init_duration = time.time() - solver_init_start
+            logger.error(f"[STARTUP] Maze solver initialization timed out after {solver_init_duration:.2f}s")
+            raise RuntimeError("Maze solver initialization timeout - critical service failure")
+
+        except Exception as e:
+            solver_init_duration = time.time() - solver_init_start
+            logger.error(f"[STARTUP] Maze solver initialization failed after {solver_init_duration:.2f}s: {e}")
+            raise
+
+        # RALPH[myj:12] Final startup summary
+        total_startup_duration = time.time() - startup_start_time
         logger.info("="*50)
-        logger.info("All services started successfully")
+        logger.info(f"[STARTUP] Step 3/3: All services started successfully")
+        logger.info(f"[STARTUP] Total startup time: {total_startup_duration:.2f}s")
+        logger.info(f"[STARTUP] Timestamp: {datetime.datetime.utcnow().isoformat()}")
         logger.info("="*50)
-        
+
     except Exception as e:
-        logger.error(f"Failed to initialize services: {e}")
+        total_startup_duration = time.time() - startup_start_time
+        logger.error(f"[STARTUP] Failed to initialize services after {total_startup_duration:.2f}s: {e}")
         raise
     
     yield  # Application runs here
@@ -237,6 +311,55 @@ async def log_requests(request, call_next):
 
 # ========== BACKEND COORDINATION ==========
 
+async def warmup_gpu_vm():
+    """
+    Trigger GPU VM warmup via Cloud Function proxy.
+    This is fire-and-forget - we don't wait for the result.
+    Call this early in maze generation to overlap VM startup with maze work.
+
+    The Cloud Function will:
+    1. Check if VM is stopped
+    2. Start the VM if needed
+    3. Return immediately (doesn't wait for full health)
+
+    CHANGE LOG:
+    2026-01-18: Added for cost optimization - start VM while doing maze work
+    """
+    warmup_url = f"{settings.GPU_PROXY_URL}/warmup"
+
+    # GESTALT[gpu-infra:1]: ARCHITECTURE BOUNDARIES [P3] - Warmup called unconditionally
+    # FIX: Consider adding config flag (USE_GPU_RENDERER) to skip warmup when GPU disabled
+    try:
+        async with httpx.AsyncClient() as client:
+            # Fire and forget - short timeout, we don't care about the response
+            response = await client.post(warmup_url, timeout=5.0)
+            if response.status_code == 200:
+                result = response.json()
+                logger.info(f"GPU warmup triggered: VM status={result.get('vm_status', 'unknown')}")
+            else:
+                logger.warning(f"GPU warmup returned status {response.status_code}")
+    except httpx.TimeoutException:
+        # Timeout is fine - warmup continues in background
+        logger.info("GPU warmup request sent (timeout ok - continues in background)")
+    except httpx.ConnectError:
+        logger.warning("GPU proxy unavailable - warmup skipped")
+    except Exception as e:
+        # Don't let warmup failures affect maze generation
+        logger.warning(f"GPU warmup error (non-critical): {e}")
+
+
+def trigger_gpu_warmup_background():
+    """
+    Fire off GPU warmup as a background task.
+    This ensures we don't block the main request flow.
+    """
+    try:
+        asyncio.create_task(warmup_gpu_vm())
+        logger.info("GPU warmup task created")
+    except Exception as e:
+        logger.warning(f"Failed to create GPU warmup task: {e}")
+
+
 async def call_rust_gpu_renderer(
     session_id: str,
     maze_data: dict,
@@ -306,13 +429,26 @@ async def root():
     return {"message": "Maze Solver API", "docs": "/docs"}
 
 
-@router.get("/health", response_model=HealthCheckResponse)
-async def health_check():
-    """Health check endpoint with Redis status"""
-    redis_health = await get_redis_health()
+async def _perform_health_check() -> HealthCheckResponse:
+    """
+    Shared health check logic
+    RALPH[myj:12] Handle graceful degradation when Redis is unavailable
+    """
+    # RALPH[myj:12] Safely check Redis health with timeout
+    try:
+        redis_health = await asyncio.wait_for(
+            get_redis_health(),
+            timeout=5.0  # Don't let health check hang
+        )
+        redis_available = redis_health.get("available", False)
+    except asyncio.TimeoutError:
+        logger.warning("[HEALTH] Redis health check timed out")
+        redis_available = False
+    except Exception as e:
+        logger.warning(f"[HEALTH] Redis health check failed: {e}")
+        redis_available = False
 
     # Determine overall health based on Redis availability
-    redis_available = redis_health.get("available", False)
     if redis_available:
         status = "healthy"
         redis_status = "healthy"
@@ -329,6 +465,21 @@ async def health_check():
             "maze_solver": "healthy",
         }
     )
+
+
+@router.get("/health", response_model=HealthCheckResponse)
+async def health_check():
+    """Health check endpoint (legacy path for backward compatibility)"""
+    return await _perform_health_check()
+
+
+@router.get("/api/health", response_model=HealthCheckResponse)
+async def api_health_check():
+    """
+    Health check endpoint with /api prefix
+    RALPH[eqa:1] Added to match frontend health check path (/api/health)
+    """
+    return await _perform_health_check()
 
 
 @router.post("/api/cache/query", response_model=CacheQueryResponse)
@@ -422,6 +573,11 @@ async def solve_maze(request: MazeSolveRequest, http_request: Request):
     Optionally caches the solution if Redis is available.
     """
     try:
+        # IMMEDIATELY trigger GPU VM warmup in background
+        # This starts the VM while we do maze generation (overlaps startup time)
+        # 2026-01-18: Added for cost optimization
+        trigger_gpu_warmup_background()
+
         # Generate session ID if not provided
         if not request.session_id:
             request.session_id = f"solve_{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}"
@@ -455,12 +611,19 @@ async def solve_maze(request: MazeSolveRequest, http_request: Request):
                 )
 
         # Solve the maze
+        # RALPH[myj:15] Add logging around solver call
+        logger.info(f"[SOLVER] Starting solver for {len(request.components)} components")
         solver_data = request.dict()
+        # TEMPORARY FIX: Skip Rust solver due to thread pool initialization issue
+        # The Rust module tries to build_global() thread pool which can only be called once
+        solver_data['skip_rust'] = True
+        logger.info(f"[SOLVER] Calling maze_solver.solve_maze()...")
         result = await app.state.maze_solver.solve_maze(
             solver_data,
             websocket=None,
             direct=True
         )
+        logger.info(f"[SOLVER] Solver returned: {result.get('type', 'unknown')} with {len(result.get('data', []))} paths")
 
         # Extract solution paths from result
         solution_paths = result.get("data", [])
@@ -516,6 +679,11 @@ async def solve_maze(request: MazeSolveRequest, http_request: Request):
             except Exception as e:
                 # Caching failure shouldn't break the response
                 logger.warning(f"Failed to cache solution: {e}")
+
+        # Round all float values in raw_generator_output to integers (pixels are discrete)
+        # Safe to double-round: round(int) == int
+        if raw_generator_output:
+            raw_generator_output = round_floats_to_int(raw_generator_output)
 
         return MazeSolveResponse(
             session_id=request.session_id,

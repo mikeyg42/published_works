@@ -336,9 +336,10 @@ pub async fn benchmark_renderer() -> crate::error_handling::Result<()> {
         connectivity: vec![],
         solution: None,
         dimensions: crate::MazeDimensions {
-            width: 10,
-            height: 10,
-            depth: 1,
+            width: 10.0,
+            height: 10.0,
+            rows: 1,
+            cols: 1,
         },
     };
     

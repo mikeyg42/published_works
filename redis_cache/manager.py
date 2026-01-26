@@ -193,21 +193,73 @@ class RedisManager:
             if self.services.cache:
                 cache_stats = await self.services.cache.get_stats()
                 stats["cache"] = cache_stats
-            
+
             # Get rate limiter stats
             if self.services.rate_limiter:
                 rate_stats = await self.services.rate_limiter.get_stats()
                 stats["rate_limiting"] = rate_stats
-            
+
             # Get maze cache stats
             if self.services.maze_cache:
                 maze_stats = await self.services.maze_cache.get_cache_stats()
                 stats["maze_cache"] = maze_stats
-                
+
+            # Get Redis server info
+            client = self.get_client()
+            if client:
+                try:
+                    # Get server info
+                    info = await client.info()
+                    stats["redis_server"] = {
+                        "version": info.get("redis_version", "unknown"),
+                        "mode": info.get("redis_mode", "standalone"),
+                        "uptime_seconds": info.get("uptime_in_seconds", 0),
+                        "connected_clients": info.get("connected_clients", 0),
+                        "memory": {
+                            "used_memory_human": info.get("used_memory_human", "N/A"),
+                            "used_memory_peak_human": info.get("used_memory_peak_human", "N/A"),
+                            "maxmemory_human": info.get("maxmemory_human", "N/A"),
+                        },
+                        "stats": {
+                            "total_commands_processed": info.get("total_commands_processed", 0),
+                            "instantaneous_ops_per_sec": info.get("instantaneous_ops_per_sec", 0),
+                            "keyspace_hits": info.get("keyspace_hits", 0),
+                            "keyspace_misses": info.get("keyspace_misses", 0),
+                        }
+                    }
+
+                    # Check for RediSearch module
+                    try:
+                        # Try to get RediSearch info
+                        await client.execute_command("FT._LIST")
+                        stats["redis_server"]["modules"] = {
+                            "redisearch": True
+                        }
+                    except Exception:
+                        stats["redis_server"]["modules"] = {
+                            "redisearch": False
+                        }
+
+                    # Check for RedisJSON module
+                    try:
+                        # Try a simple JSON command
+                        await client.execute_command("JSON.TYPE", "nonexistent_key")
+                        if "modules" not in stats["redis_server"]:
+                            stats["redis_server"]["modules"] = {}
+                        stats["redis_server"]["modules"]["redisjson"] = True
+                    except Exception:
+                        if "modules" not in stats["redis_server"]:
+                            stats["redis_server"]["modules"] = {}
+                        stats["redis_server"]["modules"]["redisjson"] = False
+
+                except Exception as e:
+                    logger.error(f"Error getting Redis server info: {e}")
+                    stats["redis_server"] = {"error": str(e)}
+
         except Exception as e:
             logger.error(f"Error getting Redis stats: {e}")
             stats["error"] = str(e)
-        
+
         return stats
     
     def is_available(self) -> bool:

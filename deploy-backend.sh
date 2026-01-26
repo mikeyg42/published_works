@@ -4,6 +4,11 @@
 # This script builds and deploys the FastAPI backend with Rust solver to Google Cloud Run
 #
 # CHANGE LOG:
+# 2026-01-10: RALPH[myj:13] Fixed maze generator missing in Docker image
+#             - Root cause: .dockerignore was excluding dist/ and node_modules/
+#             - Solution: Added exceptions for backend/maze_generation_ts/{dist,node_modules}/
+#             - This ensures the compiled TypeScript maze generator is included in production
+#
 # 2025-12-14: Redis Cloud Production Configuration
 #             - Configure redis-cloud-url secret with full connection string
 #             - Connection string: redis://default:PASSWORD@HOST:PORT/0 (non-SSL)

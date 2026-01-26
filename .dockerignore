@@ -10,7 +10,9 @@ __pycache__/
 .Python
 build/
 develop-eggs/
+# RALPH[myj:13] Exclude Python dist/ but NOT backend/maze_generation_ts/dist/
 dist/
+!backend/maze_generation_ts/dist/
 downloads/
 eggs/
 .eggs/
@@ -36,7 +38,9 @@ ENV/
 
 # Frontend
 frontend/
+# RALPH[myj:13] Exclude node_modules except for maze generator (needed for runtime)
 node_modules/
+!backend/maze_generation_ts/node_modules/
 
 # Misc
 .DS_Store

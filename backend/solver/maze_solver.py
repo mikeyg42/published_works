@@ -402,11 +402,14 @@ class MazeSolver:
                 large_task = asyncio.create_task(asyncio.sleep(0))  # Dummy task
             
             # Wait for both tasks to complete
+            # RALPH[myj:15] Add logging to diagnose hang
+            print(f"[SOLVER] About to gather results from small_task and large_task")
             try:
                 small_solutions, or_tools_solutions = await asyncio.gather(
-                    small_task, large_task, 
+                    small_task, large_task,
                     return_exceptions=True  # Don't let one failure cancel the other task
                 )
+                print(f"[SOLVER] Gather completed successfully")
                 
                 # Handle possible exceptions from tasks
                 rust_failed = False
@@ -614,9 +617,16 @@ class MazeSolver:
                 await websocket.send_json({
                     "type": "solution",
                     "data": all_solutions,
-                    "session_id": data.get('session_id')
+                    "session_id": data.get('session_id'),
+                    "maze_data": data  # Include maze data for GPU renderer coordination
                 })
-                return {"type": "websocket_handled"}
+                # Return data for backend coordination
+                return {
+                    "type": "websocket_handled",
+                    "session_id": data.get('session_id'),
+                    "maze_data": data,
+                    "solution_data": all_solutions
+                }
             else:
                 # This is the REST/direct call path
                 print("REST/direct call path - generating visualization without WebSocket")
@@ -682,86 +692,87 @@ class MazeSolver:
             except ValueError as e:
                 raise ValueError(f"Invalid data structure: {str(e)}")
             
-            # Use ThreadPoolExecutor for the CPU-bound Rust code
-            with concurrent.futures.ThreadPoolExecutor() as pool:
-                # Create a task that periodically checks if the client is still connected
-                if websocket:
-                    cancel_checker = asyncio.create_task(self._periodic_cancel_check(websocket))
-                
+            # Use the reusable ThreadPoolExecutor for the CPU-bound Rust code
+            pool = self._thread_pool
+
+            # Create a task that periodically checks if the client is still connected
+            if websocket:
+                cancel_checker = asyncio.create_task(self._periodic_cancel_check(websocket))
+
+            try:
+                # Import the Rust function just-in-time to handle import errors gracefully
                 try:
-                    # Import the Rust function just-in-time to handle import errors gracefully
+                    # We need to import this here to avoid problems with circular imports
+                    import importlib.util
+                    spec = importlib.util.find_spec("rust_maze_solver")
+                    if spec is None:
+                        print("rust_maze_solver module not found. Using fallback to OR-Tools...")
+
+                        # Extract components from the JSON data
+                        components = parsed_data['components']
+                        indices = list(range(len(components)))
+
+                        # Use OR-Tools as a fallback
+                        return await self._run_ortools_solver(components, indices, {}, websocket)
+
+                    # If rust_maze_solver is found, import it
+                    rust_module = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(rust_module)
+
+                    if not hasattr(rust_module, "process_and_solve_maze"):
+                        print("rust_maze_solver module found but process_and_solve_maze function is missing")
+                        raise ImportError("process_and_solve_maze function not found in rust_maze_solver module")
+
+                    rust_solver = rust_module.process_and_solve_maze
+
+                    # Debug print to confirm we found the right module and function
+                    print(f"Successfully imported Rust solver: {rust_solver}")
+                except ImportError as e:
+                    print(f"Error importing Rust solver: {str(e)}")
+                    print(f"Python path: {os.environ.get('PYTHONPATH', 'Not set')}")
+                    print(f"Current directory: {os.getcwd()}")
+
+                    # List available modules to debug
+                    print("Attempting to find rust_maze_solver module...")
+                    import pkgutil
+                    all_modules = [m.name for m in pkgutil.iter_modules()]
+                    if 'rust_maze_solver' in all_modules:
+                        print("'rust_maze_solver' module found in available modules!")
+                    else:
+                        print("'rust_maze_solver' module NOT found in available modules.")
+                        print(f"Available modules that might be relevant: {[m for m in all_modules if 'maze' in m or 'rust' in m]}")
+
+                        # Extract components from the JSON data
+                        components = parsed_data['components']
+                        indices = list(range(len(components)))
+
+                        # Use OR-Tools as a fallback
+                        return await self._run_ortools_solver(components, indices, {}, websocket)
+
+                    raise ValueError(f"Rust solver module not available: {str(e)}")
+
+                # Execute the Rust solver with the validated data
+                result = await asyncio.wait_for(
+                    loop.run_in_executor(pool, lambda: rust_solver(json_data)),
+                    timeout=360  # 6 minute timeout
+                )
+
+                # Check that the result is valid
+                if not isinstance(result, list):
+                    raise ValueError(f"Expected list result from Rust solver, got {type(result).__name__}")
+
+                # Final cancellation check before returning
+                check_cancelled()
+                return result
+
+            finally:
+                # Clean up the cancel checker if it exists
+                if websocket:
+                    cancel_checker.cancel()
                     try:
-                        # We need to import this here to avoid problems with circular imports
-                        import importlib.util
-                        spec = importlib.util.find_spec("rust_maze_solver")
-                        if spec is None:
-                            print("rust_maze_solver module not found. Using fallback to OR-Tools...")
-                            
-                            # Extract components from the JSON data
-                            components = parsed_data['components']
-                            indices = list(range(len(components)))
-                            
-                            # Use OR-Tools as a fallback
-                            return await self._run_ortools_solver(components, indices, {}, websocket)
-                        
-                        # If rust_maze_solver is found, import it
-                        rust_module = importlib.util.module_from_spec(spec)
-                        spec.loader.exec_module(rust_module)
-                        
-                        if not hasattr(rust_module, "process_and_solve_maze"):
-                            print("rust_maze_solver module found but process_and_solve_maze function is missing")
-                            raise ImportError("process_and_solve_maze function not found in rust_maze_solver module")
-                        
-                        rust_solver = rust_module.process_and_solve_maze
-                        
-                        # Debug print to confirm we found the right module and function
-                        print(f"Successfully imported Rust solver: {rust_solver}")
-                    except ImportError as e:
-                        print(f"Error importing Rust solver: {str(e)}")
-                        print(f"Python path: {os.environ.get('PYTHONPATH', 'Not set')}")
-                        print(f"Current directory: {os.getcwd()}")
-                        
-                        # List available modules to debug
-                        print("Attempting to find rust_maze_solver module...")
-                        import pkgutil
-                        all_modules = [m.name for m in pkgutil.iter_modules()]
-                        if 'rust_maze_solver' in all_modules:
-                            print("'rust_maze_solver' module found in available modules!")
-                        else:
-                            print("'rust_maze_solver' module NOT found in available modules.")
-                            print(f"Available modules that might be relevant: {[m for m in all_modules if 'maze' in m or 'rust' in m]}")
-                            
-                            # Extract components from the JSON data
-                            components = parsed_data['components']
-                            indices = list(range(len(components)))
-                            
-                            # Use OR-Tools as a fallback
-                            return await self._run_ortools_solver(components, indices, {}, websocket)
-                        
-                        raise ValueError(f"Rust solver module not available: {str(e)}")
-                    
-                    # Execute the Rust solver with the validated data
-                    result = await asyncio.wait_for(
-                        loop.run_in_executor(pool, lambda: rust_solver(json_data)),
-                        timeout=360  # 6 minute timeout
-                    )
-                    
-                    # Check that the result is valid
-                    if not isinstance(result, list):
-                        raise ValueError(f"Expected list result from Rust solver, got {type(result).__name__}")
-                    
-                    # Final cancellation check before returning
-                    check_cancelled()
-                    return result
-                    
-                finally:
-                    # Clean up the cancel checker if it exists
-                    if websocket:
-                        cancel_checker.cancel()
-                        try:
-                            await cancel_checker
-                        except asyncio.CancelledError:
-                            pass
+                        await cancel_checker
+                    except asyncio.CancelledError:
+                        pass
                     
         except asyncio.TimeoutError:
             print("Timeout in Rust solver")
@@ -834,34 +845,65 @@ class MazeSolver:
                 print("WARNING: No valid components to process!")
                 return []
             
-            print(f"OR-Tools processing {len(valid_components)} valid components")
-            
+            # RALPH[myj:15] Enhanced logging for diagnosis
+            print(f"[OR-TOOLS] Processing {len(valid_components)} valid components")
+
             # Create a thread pool for parallel processing
             results = []
             cancel_event = threading.Event()  # For signaling cancellation to threads
-            
-            with concurrent.futures.ThreadPoolExecutor() as executor:
-                # Create futures for each component
-                futures = []
-                for idx, component in zip(valid_indices, valid_components):
-                    futures.append(executor.submit(
-                        self._solve_component, component, idx, dimensions, cancel_event
-                    ))
-                
-                # Gather results as they complete
-                for future in concurrent.futures.as_completed(futures):
-                    # Check if websocket is still connected
-                    if websocket and not websocket.client_state.CONNECTED:
-                        print("Client disconnected during OR-Tools processing")
-                        cancel_event.set()  # Signal all threads to stop
-                        raise asyncio.CancelledError("Client disconnected")
-                    
-                    try:
-                        result = future.result()
-                        results.append(result)
-                    except Exception as e:
-                        print(f"Error in OR-Tools component: {str(e)}")
-                        results.append([])  # Add an empty path for this component
+
+            # Use the reusable thread pool
+            executor = self._thread_pool
+            print(f"[OR-TOOLS] Submitting {len(valid_components)} tasks to thread pool")
+
+            # Create futures for each component
+            futures = []
+            for idx, component in zip(valid_indices, valid_components):
+                future = executor.submit(
+                    self._solve_component, component, idx, dimensions, cancel_event
+                )
+                futures.append(future)
+                print(f"[OR-TOOLS] Submitted component {idx} with {len(component)} nodes")
+
+            print(f"[OR-TOOLS] All tasks submitted, wrapping futures for async")
+
+            # RALPH[myj:15] Fix: Wrap concurrent.futures in asyncio.Future to avoid blocking
+            # This properly integrates thread pool futures with the async event loop
+            loop = asyncio.get_running_loop()
+
+            # Convert concurrent.futures.Future to asyncio.Future
+            async_futures = []
+            for i, future in enumerate(futures):
+                async_future = asyncio.wrap_future(future, loop=loop)
+                async_futures.append(async_future)
+                print(f"[OR-TOOLS] Wrapped future {i}")
+
+            print(f"[OR-TOOLS] All futures wrapped, gathering results...")
+
+            # Gather all results
+            try:
+                print(f"[OR-TOOLS] About to gather {len(async_futures)} futures")
+                results = await asyncio.gather(*async_futures, return_exceptions=True)
+                print(f"[OR-TOOLS] Gather completed, processing {len(results)} results")
+
+                # Handle any exceptions in the results
+                final_results = []
+                for i, result in enumerate(results):
+                    if isinstance(result, Exception):
+                        print(f"[OR-TOOLS] Error in component {i}: {str(result)}")
+                        final_results.append([])
+                    else:
+                        path_len = len(result) if result else 0
+                        print(f"[OR-TOOLS] Component {i} solved: {path_len} nodes in path")
+                        final_results.append(result)
+
+                results = final_results
+                print(f"[OR-TOOLS] All results processed successfully")
+
+            except Exception as e:
+                print(f"[OR-TOOLS] Error gathering results: {str(e)}")
+                # Return empty results for all components on failure
+                results = [[] for _ in futures]
             
             # Make sure we have the right number of results
             while len(results) < len(valid_components):

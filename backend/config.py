@@ -16,9 +16,20 @@ class Settings:
     API_VERSION: str = "2.0.0"
 
     # External Services
+    # GPU Proxy Cloud Function URL - starts VM on demand
+    # This proxy handles starting the GPU VM if it's stopped
+    # Format: https://REGION-PROJECT_ID.cloudfunctions.net/FUNCTION_NAME
+    GPU_PROXY_URL: str = os.environ.get(
+        "GPU_PROXY_URL",
+        "https://us-central1-resume-page-430800.cloudfunctions.net/gpu-renderer-proxy"
+    )
+
+    # Direct GPU Renderer URL (Compute Engine VM) - used by proxy internally
+    # This is the actual GPU VM, not called directly by frontend/backend
+    # Note: VM zone/name configured in gpu_proxy_function via env vars (ZONE, INSTANCE_NAME)
     GPU_RENDERER_URL: str = os.environ.get(
         "GPU_RENDERER_URL",
-        "https://gpu-maze-renderer-acn3zn6u4a-uc.a.run.app"
+        "http://gpu-renderer-vm:8080"  # Internal, managed by proxy
     )
 
     # CORS Configuration
@@ -35,7 +46,10 @@ class Settings:
                 "https://127.0.0.1:8000",
                 "https://127.0.0.1:8080",
             ]
-        return ["https://michaelglendinning.com"]
+        return [
+                "https://michaelglendinning.com",
+                "https://www.michaelglendinning.com",
+            ]
 
     @property
     def TRUSTED_HOSTS(self) -> list:

@@ -22,6 +22,7 @@ interface PathMap {
   cells: PathCell[];
   edges: Edge[];
   dimensions: MazeDimensions;
+  components: Array<Record<number, number[]>>;
 }
 
 interface PathCell {
@@ -65,8 +66,97 @@ enum Direction {
   NW = 5
 }
 
+// ----------------------
+// Union–Find (no classes)
+// ----------------------
+
+function makeSet(x: number, parent: Map<number, number>, rank: Map<number, number>) {
+  if (!parent.has(x)) {
+    parent.set(x, x);
+    rank.set(x, 0);
+  }
+}
+
+function find(x: number, parent: Map<number, number>): number {
+  let p = parent.get(x)!;
+  if (p !== x) {
+    p = find(p, parent);      // path compression
+    parent.set(x, p);
+  }
+  return p;
+}
+
+function union(a: number, b: number,
+               parent: Map<number, number>,
+               rank: Map<number, number>) {
+  const ra = find(a, parent);
+  const rb = find(b, parent);
+  if (ra === rb) return;
+
+  const rankA = rank.get(ra)!;
+  const rankB = rank.get(rb)!;
+
+  // union by rank
+  if (rankA < rankB) {
+    parent.set(ra, rb);
+  } else if (rankA > rankB) {
+    parent.set(rb, ra);
+  } else {
+    parent.set(rb, ra);
+    rank.set(ra, rankA + 1);
+  }
+}
+
+function componentsAsAdjacencyLists(
+  edges: Array<[number, number]>
+): Array<Record<number, number[]>> {
+
+  const parent = new Map<number, number>();
+  const rank = new Map<number, number>();
+
+  // Track global adjacency for building component adj-lists
+  const adjacency = new Map<number, number[]>();
+
+  // Build union-find and adjacency list simultaneously
+  for (const [a, b] of edges) {
+    makeSet(a, parent, rank);
+    makeSet(b, parent, rank);
+
+    // Store adjacency (undirected)
+    if (!adjacency.has(a)) adjacency.set(a, []);
+    if (!adjacency.has(b)) adjacency.set(b, []);
+    adjacency.get(a)!.push(b);
+    adjacency.get(b)!.push(a);
+
+    union(a, b, parent, rank);
+  }
+
+  // Group nodes by root
+  const componentMap = new Map<number, number[]>();
+
+  for (const node of parent.keys()) {
+    const root = find(node, parent);
+    if (!componentMap.has(root)) componentMap.set(root, []);
+    componentMap.get(root)!.push(node);
+  }
+
+  // Build one adjacency list per component
+  const result: Array<Record<number, number[]>> = [];
+
+  for (const nodes of componentMap.values()) {
+    const compAdj: Record<string, string[]> = {};
+    for (const n of nodes) {
+      // Convert both keys and values to strings for Python solver compatibility
+      compAdj[n.toString()] = (adjacency.get(n)?.map(v => v.toString()) ?? []);
+    }
+    result.push(compAdj as any);
+  }
+
+  return result;
+}
+
 class MazeGenerator {
-  private readonly MAX_HEXAGONS_PER_ROW = 60;
+  private readonly MAX_HEXAGONS_PER_ROW = 36;
   private readonly MIN_HEXAGONS_PER_ROW = 9;
   private readonly MAX_RADIUS = 75;
   private readonly MIN_HEXAGON_WIDTH = 15;
@@ -100,11 +190,11 @@ class MazeGenerator {
       // Simple padding
       this.padding = 1;
 
-      console.log('Using preset dimensions:', {
-        rows: this.rows,
-        cols: this.cols,
-        hexSize: this.hexSize
-      });
+      // console.log('Using preset dimensions:', {
+      //   rows: this.rows,
+      //   cols: this.cols,
+      //   hexSize: this.hexSize
+      // });
 
       // Generate maze with preset dimensions
       const xOffset = this.padding;
@@ -136,16 +226,15 @@ class MazeGenerator {
     // Randomly select a hex width within the valid range
     const hexWidth = Math.floor(Math.random() * (maxWidth - minWidth + 1)) + minWidth;
     this.hexSize = hexWidth / Math.sqrt(3);
-    //this.padding = this.hexSize * this.PADDING_RATIO; // now that we have the final hexWidth, we toss tempPadding and caluclate real padding
-    this.padding = 1; // we don't really care about this any longer
+    this.padding = this.hexSize * this.PADDING_RATIO; // now that we have the final hexWidth, we toss tempPadding and caluclate real padding
 
-    console.log('Hex size calculations:', {
-      minWidth,
-      maxWidth,
-      selectedHexWidth: hexWidth,
-      selectedHexSize: this.hexSize,
-      padding: this.padding
-    });
+    // console.log('Hex size calculations:', {
+    //   minWidth,
+    //   maxWidth,
+    //   selectedHexWidth: hexWidth,
+    //   selectedHexSize: this.hexSize,
+    //   padding: this.padding
+    // });
 
     // Calculate grid dimensions based on selected hexSize
     const canvasWidth = cw - (this.padding * 2);
@@ -156,11 +245,11 @@ class MazeGenerator {
     this.cols = Math.floor(canvasWidth / hexWidth);
     this.rows = Math.floor(canvasHeight / (hexHeight * 0.75));
 
-    console.log('Grid dimensions:', {
-      rows: this.rows,
-      cols: this.cols,
-      hexSize: this.hexSize
-    });
+    // console.log('Grid dimensions:', {
+    //   rows: this.rows,
+    //   cols: this.cols,
+    //   hexSize: this.hexSize
+    // });
 
     // Center the maze
     const xOffset = this.padding + (canvasWidth - (this.cols * hexWidth)) / 2;
@@ -252,10 +341,10 @@ class MazeGenerator {
   }
 
   private generateMazePaths() {
-    console.log('Starting maze generation with:', {
-      nRows: this.rows,
-      nCols: this.cols
-    });
+    // console.log('Starting maze generation with:', {
+    //   nRows: this.rows,
+    //   nCols: this.cols
+    // });
 
     // Create a map of linear indices to hexagon centers
     const centerMap = new Map<number, HexagonCenter>();
@@ -336,7 +425,7 @@ class MazeGenerator {
       }, {} as Record<number, number>)
     };
 
-    console.log('Edge count statistics:', stats);
+    // console.log('Edge count statistics:', stats);
 
     // Distribution for how many edges to remove from high-degree nodes
     const removalDistribution = [0, 1, 2, 3];
@@ -347,7 +436,7 @@ class MazeGenerator {
         .map(([linearId]) => linearId);
 
       if (highDegreeNodes.length > 0) {
-        console.log(`Found ${highDegreeNodes.length} high-degree nodes to process`);
+        // console.log(`Found ${highDegreeNodes.length} high-degree nodes to process`);
       } else {
         break;
       }
@@ -415,7 +504,7 @@ class MazeGenerator {
       }, {} as Record<number, number>)
     };
 
-    console.log('Final edge count statistics after high-degree processing:', finalStats);
+    // console.log('Final edge count statistics after high-degree processing:', finalStats);
   }
 
   private getCellFromLinearId(linearId: number): HexCell | null {
@@ -490,6 +579,10 @@ class MazeGenerator {
       }
     }
 
+    // Calculate connected components from edges
+    const edgePairs: Array<[number, number]> = this.edges.map(e => [e.from, e.to]);
+    const components = componentsAsAdjacencyLists(edgePairs);
+
     return {
       cells,
       edges: this.edges,
@@ -502,7 +595,8 @@ class MazeGenerator {
           horizontal: this.padding,
           vertical: this.padding
         }
-      }
+      },
+      components
     };
   }
 

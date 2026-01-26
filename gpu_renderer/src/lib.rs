@@ -5,8 +5,20 @@ pub mod material_loader;
 pub mod animation;
 pub mod error_handling;
 pub mod types;
+pub mod cube_test;
+
+#[cfg(feature = "ai-diagnosis")]
+pub mod claude_agent;
+#[cfg(feature = "ai-diagnosis")]
+pub mod ai_error_handler;
 
 // Re-export commonly used types
 pub use material_loader::{MaterialRegistry, TextureSet, MaterialParams, TextureFileNames, PbrTexture};
 pub use animation::{AnimationState, Vec3 as AnimVec3, TweenGroup, Easing};
 pub use types::{MazeCell, MazeData, Point3, MazeDimensions};
+pub use cube_test::CubeTestRenderer;
+
+#[cfg(feature = "ai-diagnosis")]
+pub use claude_agent::{ClaudeRenderAssistant, RenderParams};
+#[cfg(feature = "ai-diagnosis")]
+pub use ai_error_handler::{AiResultExt, initialize_ai_error_handler, diagnose_and_print};

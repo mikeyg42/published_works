@@ -76,7 +76,14 @@
                   }
               ],
               "outputHashing": "all",
-              "optimization": true,
+              "optimization": {
+                "scripts": true,
+                "styles": {
+                  "minify": true,
+                  "inlineCritical": true
+                },
+                "fonts": false
+              },
               "sourceMap": false,
               "namedChunks": false,
               "extractLicenses": true,
@@ -97,7 +104,10 @@
           "options": {
                 "ssl": true,
                 "sslKey": "ssl/server.key",
-                "sslCert": "ssl/server.crt"
+                "sslCert": "ssl/server.crt",
+                "headers": {
+                  "Content-Security-Policy": "default-src 'self' https: wss: ws:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self' https: wss: ws:; style-src 'self' 'unsafe-inline' * data:; font-src 'self' https: wss: ws:; img-src 'self' https: wss: ws:"
+                }
           },
           "configurations": {
             "production": {
@@ -114,5 +124,8 @@
         }
       }
     }
+  },
+  "cli": {
+    "analytics": false
   }
 }

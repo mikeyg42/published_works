@@ -137,13 +137,15 @@ class OptimizedRedisCache:
             # Step 1: Create Redis client
             logger.info("Step 1: Creating Redis client...")
 
-            # Configure connection pool
+            # Configure connection pool with retry and health checks
             # Note: redis.from_url() automatically handles SSL when URL starts with rediss://
             connection_kwargs = {
                 'max_connections': self.config.max_connections,
                 'socket_timeout': self.config.socket_timeout,
                 'socket_connect_timeout': self.config.socket_connect_timeout,
-                'decode_responses': False  # We handle encoding ourselves
+                'decode_responses': False,  # We handle encoding ourselves
+                'retry': Retry(ExponentialBackoff(), 3),  # Retry with exponential backoff, max 3 attempts
+                'health_check_interval': self.config.health_check_interval,  # Periodic connection health checks
             }
 
             if self.config.redis_url.startswith('rediss://'):

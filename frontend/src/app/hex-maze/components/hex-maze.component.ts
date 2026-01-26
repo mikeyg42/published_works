@@ -14,7 +14,7 @@ import {
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
-import { Subscription, fromEvent, firstValueFrom } from 'rxjs';
+import { Subscription, fromEvent, firstValueFrom, timeout, catchError, throwError } from 'rxjs';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 import { ImageDisplayManager } from '../services/image-display-manager';
 import { NetworkLoggerService } from '../services/network-logger.service';
@@ -64,6 +64,18 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
   // Device fingerprint for cache exclusion
   private deviceFingerprint: string = '';
 
+  // E2E test status tracking (for Playwright/Ralph loop integration)
+  private e2eStatus = {
+    initialized: false,
+    maze_generated: false,
+    solution_received: false,
+    rendering_started: false,
+    rendering_complete: false,
+    final_status: 'pending',
+    error_message: null as string | null,
+    timestamp: Date.now()
+  };
+
   constructor(
     private ngZone: NgZone,
     private injector: Injector,
@@ -80,6 +92,23 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
    * Generate a simple device fingerprint for cache exclusion.
    * Uses stable browser properties (not User-Agent).
    */
+  /**
+   * Update E2E test status on window object for Playwright to read.
+   * This enables Ralph loop integration by providing a clear signal
+   * of the current maze generation/rendering state.
+   */
+  private updateE2EStatus(updates: Partial<typeof this.e2eStatus>): void {
+    if (!isPlatformBrowser(this.platformId)) return;
+
+    Object.assign(this.e2eStatus, updates, { timestamp: Date.now() });
+
+    // Expose on window for Playwright to read
+    (window as any).__MAZE_E2E_STATUS__ = { ...this.e2eStatus };
+
+    // Also log for console capture
+    console.log('🔬 E2E Status:', this.e2eStatus.final_status, this.e2eStatus);
+  }
+
   private generateDeviceFingerprint(): string {
     if (!isPlatformBrowser(this.platformId)) {
       return 'ssr-client';
@@ -175,6 +204,8 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
         if (success) {
           this.initialized = true;
           console.log('Image display initialized successfully');
+          // Update E2E status
+          this.updateE2EStatus({ initialized: true, final_status: 'initialized' });
           // Now that everything is ready, generate the maze
           this.ngZone.run(() => this.generateNewMaze());
         } else {
@@ -232,6 +263,28 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
    */
   private async requestMazeSolutionRest(): Promise<void> {
     try {
+      // RALPH[myj:17] Step 1: Verify backend/proxy connectivity with health check
+      console.log('🏥 [HEALTH CHECK] Testing backend connectivity...');
+      const healthStartTime = Date.now();
+      try {
+        const healthResponse = await firstValueFrom(
+          this.http.get<any>('/api/health').pipe(
+            timeout(15000), // 15 second timeout for health check (Cloud Run cold starts can take 10-30s)
+            catchError((healthError) => {
+              console.error('❌ [HEALTH CHECK] Failed:', healthError);
+              return throwError(() => healthError);
+            })
+          )
+        );
+        const healthDuration = Date.now() - healthStartTime;
+        console.log(`✅ [HEALTH CHECK] Backend healthy (${healthDuration}ms):`, healthResponse);
+      } catch (healthError: any) {
+        const healthDuration = Date.now() - healthStartTime;
+        console.error(`❌ [HEALTH CHECK] Backend unreachable after ${healthDuration}ms`);
+        console.error('Health check error:', healthError);
+        throw new Error(`Backend connectivity check failed: ${healthError.message || 'Unknown error'}`);
+      }
+
       // Generate session ID
       this.sessionId = 'session_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
 
@@ -255,12 +308,69 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
       console.log('📤 Sending maze request (REST):', requestData);
       console.log('🔑 Device fingerprint:', this.deviceFingerprint);
 
-      // Call REST API with device fingerprint header
+      // RALPH[myj:17] Step 2: Prepare headers with explicit logging
       const headers = {
         'X-Device-Fingerprint': this.deviceFingerprint,
         'Accept-Language': navigator.language || 'en-US'
       };
-      const response = await firstValueFrom(this.http.post<any>(environment.restUrl, requestData, { headers }));
+      console.log('📋 [REQUEST] Headers prepared:', headers);
+
+      // RALPH[myj:18] Step 3: Make HTTP request with 90s timeout to accommodate Cloud Run cold starts
+      const requestStartTime = Date.now();
+      console.log(`🚀 [REQUEST] Sending HTTP POST at timestamp ${requestStartTime}...`);
+      console.log(`🔗 [REQUEST] Target URL: ${environment.restUrl}`);
+      console.log(`⏱️ [REQUEST] Timeout: 90s (Cloud Run timeout: 300s)`);
+
+      let response;
+      try {
+        // RALPH[myj:18] Increased timeout to 90s to allow for Cloud Run cold starts + maze solving
+        // Cloud Run can take 30+ seconds on cold start, plus maze generation can take 50+ seconds
+        // Cloud Run timeout is 300s, so 90s gives adequate time for most requests
+        response = await firstValueFrom(
+          this.http.post<any>(environment.restUrl, requestData, { headers }).pipe(
+            timeout(90000), // 90 second timeout (cold start + generation)
+            catchError((error) => {
+              const requestDuration = Date.now() - requestStartTime;
+              console.error(`❌ [REQUEST] HTTP error after ${requestDuration}ms:`, error);
+              console.error('❌ [REQUEST] Error name:', error.name);
+              console.error('❌ [REQUEST] Error message:', error.message);
+
+              // RALPH[myj:18] Enhanced error classification for debugging
+              if (error.name === 'TimeoutError') {
+                console.error('⏱️ [REQUEST] TIMEOUT: Request exceeded 90s limit');
+                console.error('💡 [REQUEST] This suggests the backend is slow or hanging');
+              } else if (error.status) {
+                console.error(`🌐 [REQUEST] HTTP ${error.status}: ${error.statusText || 'Unknown'}`);
+              } else {
+                console.error('🔌 [REQUEST] NETWORK ERROR: Connection failed before reaching backend');
+              }
+
+              return throwError(() => error);
+            })
+          )
+        );
+
+        const requestDuration = Date.now() - requestStartTime;
+        console.log(`✅ [REQUEST] Response received after ${requestDuration}ms`);
+
+      } catch (httpError: any) {
+        const requestDuration = Date.now() - requestStartTime;
+        console.error(`❌ [REQUEST] Exception thrown after ${requestDuration}ms`);
+        console.error('❌ [REQUEST] Exception type:', httpError?.constructor?.name);
+        console.error('❌ [REQUEST] Exception message:', httpError?.message);
+
+        // RALPH[myj:17] Provide actionable error message for E2E tests
+        if (httpError.name === 'TimeoutError') {
+          throw new Error(`Backend timeout after ${requestDuration}ms - maze generation taking too long or backend hanging`);
+        } else if (httpError.status) {
+          throw new Error(`Backend HTTP ${httpError.status} error: ${httpError.message || httpError.statusText}`);
+        } else {
+          throw new Error(`Network error: ${httpError.message || 'Connection failed'}`);
+        }
+      }
+
+      const requestDuration = Date.now() - requestStartTime;
+      console.log(`✅ [${Date.now()}] REST response received after ${requestDuration}ms`);
 
       // LOG #2: Incoming REST response from maze solver
       this.networkLogger.logMazeSolverResponse(
@@ -272,38 +382,71 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
 
       console.log('📥 Received maze solution (REST):', response);
 
+      // Round all dimension values to integers (pixels are discrete units)
+      // Safe to double-round: Math.round(int) === int
+      const rows = Math.round(response.rows);
+      const cols = Math.round(response.cols);
+
       // NEW RESPONSE FORMAT: solution_paths, components, rows, cols
       this.statusMessage = `Found ${response.solution_paths?.length || 0} solution paths`;
 
-      // Store maze components for rendering
+      // Store maze components for rendering (with rounded dimensions)
       this.mazeData = {
         components: response.components,
-        rows: response.rows,
-        cols: response.cols
+        rows: rows,
+        cols: cols
       };
 
       console.log('✅ Maze data received:', {
         components: response.components?.length || 0,
-        rows: response.rows,
-        cols: response.cols
+        rows: rows,
+        cols: cols
       });
       console.log('✅ Solutions received:', response.solution_paths);
+
+      // Update E2E status - maze generated and solution received
+      this.updateE2EStatus({
+        maze_generated: true,
+        solution_received: true,
+        final_status: 'solution_received'
+      });
 
       if (response.raw_generator_output) {
         console.log('🔍 Raw generator output:', response.raw_generator_output);
       }
 
-      // Send to GPU renderer
+      // Send to GPU renderer with bounds validation
       if (environment.useGpuRenderer && response.components && response.solution_paths) {
+        // Clamp dimensions to valid bounds (prevent off-by-one errors from rounding)
+        // rows/cols are counts, not indices, so minimum is 1
+        // Maximum sanity check: can't have more rows than canvas pixels
+        const safeRows = Math.max(1, Math.min(rows, this.height));
+        const safeCols = Math.max(1, Math.min(cols, this.width));
+
+        if (safeRows !== rows || safeCols !== cols) {
+          console.warn(`⚠️ Dimensions clamped: rows ${rows}→${safeRows}, cols ${cols}→${safeCols}`);
+        }
+
         await this.sendToGpuRenderer(
-          { components: response.components, rows: response.rows, cols: response.cols },
+          { components: response.components, rows: safeRows, cols: safeCols },
           response.solution_paths
         );
+      } else {
+        // No GPU renderer - mark as complete after solution received
+        this.updateE2EStatus({
+          rendering_complete: true,
+          final_status: 'complete_no_gpu'
+        });
       }
 
     } catch (error) {
       console.error('❌ REST API error:', error);
       this.statusMessage = 'Failed to generate maze';
+      // Update E2E status with error
+      this.updateE2EStatus({
+        final_status: 'error',
+        error_message: error instanceof Error ? error.message : String(error)
+      });
     }
   }
 
@@ -338,12 +481,23 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
       console.log('✅ GPU renderer accepted task:', renderResponse);
       this.statusMessage = 'Rendering maze...';
 
+      // Update E2E status - rendering started
+      this.updateE2EStatus({
+        rendering_started: true,
+        final_status: 'rendering'
+      });
+
       // REST-only mode: Poll for completion instead of WebSocket streaming
       console.log('🎨 Render task started:', renderResponse.task_id);
       this.pollRenderStatus(renderResponse.task_id);
     } catch (error) {
       console.error('❌ Failed to send to GPU renderer:', error);
       this.statusMessage = 'GPU renderer request failed';
+      // Update E2E status with error
+      this.updateE2EStatus({
+        final_status: 'error',
+        error_message: 'GPU renderer request failed: ' + (error instanceof Error ? error.message : String(error))
+      });
     }
   }
 
@@ -366,7 +520,8 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
         const statusResponse = await firstValueFrom(this.http.get<any>(`${gpuBaseUrl}/status/${taskId}`));
         console.log(`📊 Render status (${pollCount}):`, statusResponse);
 
-        if (statusResponse.status === 'complete') {
+        // RALPH[2p4:1] Fixed status string mismatch: GPU renderer returns 'completed' not 'complete'
+        if (statusResponse.status === 'completed') {
           this.statusMessage = 'Render complete! Fetching image...';
 
           // Get the final rendered image
@@ -375,10 +530,12 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
 
           // Display the image
           await this.displayFinalImage(imageUrl);
+          return; // RALPH[2p4:1] Stop polling after completion
 
         } else if (statusResponse.status === 'error') {
           this.statusMessage = 'Render failed';
           console.error('❌ Render error:', statusResponse);
+          return; // RALPH[2p4:1] Stop polling on error
         } else {
           // Still processing, poll again
           this.statusMessage = `Rendering... (${statusResponse.status})`;
@@ -397,12 +554,44 @@ export class HexMazeComponent implements OnInit, AfterViewInit, OnDestroy {
 
   /**
    * Display the final rendered image
+   * RALPH[2p4:3] Complete implementation: load image via ImageDisplayManager and emit E2E log markers
    */
   private async displayFinalImage(imageUrl: string): Promise<void> {
-    // TODO: Display the image in the UI
     console.log('🖼️ Final image ready:', imageUrl);
     this.statusMessage = 'Render complete!';
     this.isAnimating = false;
+
+    try {
+      // RALPH[2p4:3] Emit E2E log marker for render completion (Stage 4-5)
+      console.log('✅ Render completed');
+
+      // RALPH[2p4:3] Emit E2E log marker for video URL (Stage 5)
+      console.log('🔗 Video URL:', imageUrl);
+
+      // RALPH[2p4:3] Actually load and display the image via ImageDisplayManager
+      if (this.imageDisplay) {
+        await this.imageDisplay.displayImage(imageUrl);
+
+        // RALPH[2p4:3] Emit E2E log marker for successful display (Stage 6)
+        console.log('✅ Video loaded and ready to play');
+
+        // Update E2E status - rendering complete (SUCCESS!)
+        this.updateE2EStatus({
+          rendering_complete: true,
+          final_status: 'complete'
+        });
+      } else {
+        throw new Error('ImageDisplayManager not initialized');
+      }
+    } catch (error) {
+      // RALPH[2p4:3] Log error and update E2E status appropriately
+      console.error('❌ Failed to display final image:', error);
+      this.statusMessage = 'Failed to display render';
+      this.updateE2EStatus({
+        final_status: 'error',
+        error_message: 'Failed to display image: ' + (error instanceof Error ? error.message : String(error))
+      });
+    }
   }
 
 

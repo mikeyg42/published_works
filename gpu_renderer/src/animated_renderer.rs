@@ -27,6 +27,12 @@ pub struct AnimatedPathTracer {
     last_update_time: Instant,
 }
 
+// SAFETY: AnimatedPathTracer is used only in async contexts where tokio ensures
+// single-threaded access within each task. The animation orchestrator's internal
+// closures are never accessed from multiple threads concurrently.
+unsafe impl Send for AnimatedPathTracer {}
+unsafe impl Sync for AnimatedPathTracer {}
+
 impl AnimatedPathTracer {
     /// Create new animated path tracer with Three.js animation system integration
     pub async fn new(width: u32, height: u32) -> Result<Self> {

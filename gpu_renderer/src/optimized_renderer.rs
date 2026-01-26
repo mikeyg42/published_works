@@ -4,8 +4,8 @@ use std::sync::Arc;
 use wgpu::util::DeviceExt;
 use serde::{Deserialize, Serialize};
 
-// Re-export types from main for consistency
-pub use crate::{MazeData, MazeCell, Point3, MazeDimensions};
+// Re-export types from types module for consistency
+pub use crate::types::{MazeData, MazeCell, Point3, MazeDimensions};
 
 /// Solution data from maze solver
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]

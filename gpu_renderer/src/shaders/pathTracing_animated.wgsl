@@ -69,12 +69,24 @@ struct LightingUniforms {
     _pad1: array<u32, 2>,                // Alignment padding for std140
 }
 
-// Material properties for physically-based rendering
+// Material properties for physically-based rendering - unpacked to avoid alignment issues
+// Layout: [r, g, b, metalness, roughness, emissive] = 6 floats per material
 struct Material {
-    albedo: vec3<f32>,                   // Base surface color in linear RGB
-    metalness: f32,                      // Metallic surface property (0=dielectric, 1=metallic)
-    roughness: f32,                      // Surface roughness (0=mirror, 1=completely rough)
-    emissive: f32,                       // Self-emission strength for glowing surfaces
+    albedo: vec3<f32>,
+    metalness: f32,
+    roughness: f32,
+    emissive: f32,
+}
+
+// Helper to unpack material from flat f32 array
+fn unpack_material(mat_idx: u32) -> Material {
+    let base = mat_idx * 6u;
+    var mat: Material;
+    mat.albedo = vec3<f32>(materials[base], materials[base + 1u], materials[base + 2u]);
+    mat.metalness = materials[base + 3u];
+    mat.roughness = materials[base + 4u];
+    mat.emissive = materials[base + 5u];
+    return mat;
 }
 
 // ============================================================================
@@ -86,9 +98,10 @@ struct Material {
 @group(0) @binding(1) var prevAccumulationTexture: texture_2d<f32>;
 @group(0) @binding(2) var accumulationTexture: texture_storage_2d<rgba32float, write>;
 @group(0) @binding(3) var outputTexture: texture_storage_2d<rgba8unorm, write>;
-@group(0) @binding(4) var<storage, read> vertices: array<vec3<f32>>;
-@group(0) @binding(5) var<storage, read> normals: array<vec3<f32>>;
-@group(0) @binding(6) var<storage, read> materials: array<Material>;
+// Use array<f32> to avoid vec3 alignment padding issues (16-byte stride vs 12-byte data)
+@group(0) @binding(4) var<storage, read> vertices: array<f32>;
+@group(0) @binding(5) var<storage, read> normals: array<f32>;
+@group(0) @binding(6) var<storage, read> materials: array<f32>;  // 6 floats per material
 
 // Bind Group 1: Dynamic lighting system - separate for modularity
 @group(1) @binding(0) var<uniform> lighting: LightingUniforms;
@@ -213,9 +226,11 @@ fn ray_triangle_intersect(ray: Ray, tri_idx: u32) -> HitRecord {
     hit.hit = false;
     hit.t = 1e20;
 
-    let v0 = vertices[tri_idx * 3u];
-    let v1 = vertices[tri_idx * 3u + 1u];
-    let v2 = vertices[tri_idx * 3u + 2u];
+    // Fetch triangle vertices from packed f32 array (9 floats per triangle)
+    let base = tri_idx * 9u;
+    let v0 = vec3<f32>(vertices[base], vertices[base + 1u], vertices[base + 2u]);
+    let v1 = vec3<f32>(vertices[base + 3u], vertices[base + 4u], vertices[base + 5u]);
+    let v2 = vec3<f32>(vertices[base + 6u], vertices[base + 7u], vertices[base + 8u]);
 
     let edge1 = v1 - v0;
     let edge2 = v2 - v0;
@@ -248,9 +263,10 @@ fn ray_triangle_intersect(ray: Ray, tri_idx: u32) -> HitRecord {
         hit.t = t;
         hit.position = ray.origin + ray.direction * t;
 
-        let n0 = normals[tri_idx * 3u];
-        let n1 = normals[tri_idx * 3u + 1u];
-        let n2 = normals[tri_idx * 3u + 2u];
+        // Fetch vertex normals from packed f32 array
+        let n0 = vec3<f32>(normals[base], normals[base + 1u], normals[base + 2u]);
+        let n1 = vec3<f32>(normals[base + 3u], normals[base + 4u], normals[base + 5u]);
+        let n2 = vec3<f32>(normals[base + 6u], normals[base + 7u], normals[base + 8u]);
 
         let w = 1.0 - u - v;
         hit.normal = normalize(w * n0 + u * n1 + v * n2);
@@ -436,7 +452,7 @@ fn path_trace(primary_ray: Ray, seed: ptr<function, u32>) -> vec3<f32> {
             break;
         }
 
-        let material = materials[hit.material_index];
+        let material = unpack_material(hit.material_index);
 
         // Add emissive contribution
         if material.emissive > 0.0 {
