@@ -43,12 +43,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Configuration
 CLOUD_RUN_URL="https://maze-solver-backend-349144859836.us-central1.run.app"
-# 2026-01-25: Switched to Cloud Function proxy for stable endpoint
-# The proxy auto-starts the VM if terminated and queries current IP dynamically
-# This eliminates the need to update IPs after spot instance preemption/restart
-GCE_GPU_URL="https://us-central1-resume-page-430800.cloudfunctions.net/gpu-renderer-proxy"
+GCE_GPU_URL="http://34.23.155.183:8080"  # GPU renderer on GCE (gpu-renderer-vm in us-east1-b)
 GCE_VM_NAME="gpu-renderer-vm"
-GCE_VM_ZONE="us-east4-a"
+GCE_VM_ZONE="us-east1-b"
 FRONTEND_PORT=4200
 BACKEND_PORT=8000
 FRONTEND_URL="https://localhost:${FRONTEND_PORT}"

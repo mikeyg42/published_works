@@ -92,6 +92,40 @@ impl AnimationOrchestrator {
         Ok(())
     }
 
+    /// Initialize orchestrator in debug mode - skip intro, center maze immediately
+    /// This provides a good starting point for rapid iteration during development
+    pub fn initialize_debug_mode(&mut self, maze_center: Vec3, maze_radius: f32) -> Result<(), AnimationError> {
+        if self.is_initialized {
+            return Err(AnimationError::InvalidParameters("Already initialized".to_string()));
+        }
+
+        self.maze_center = maze_center;
+        self.maze_radius = maze_radius;
+
+        // Initialize all animation systems in debug mode
+        self.lighting_animator.initialize_debug_mode(maze_center);
+        self.camera_animator.initialize_debug_mode(maze_center, maze_radius);
+
+        // Set elevation callback for path animator (still useful for testing)
+        self.path_animator.set_elevation_callback({
+            move |point_id: &str, height: f32| {
+                log::debug!("Elevating point {} to height {}", point_id, height);
+            }
+        });
+
+        // Skip intro, start directly in Solving state
+        self.current_state = AnimationState::Solving;
+
+        self.is_initialized = true;
+        log::info!("Animation orchestrator initialized in debug mode - maze centered, intro skipped");
+        Ok(())
+    }
+
+    /// Check if orchestrator is in debug mode
+    pub fn is_debug_mode(&self) -> bool {
+        self.camera_animator.is_debug_mode()
+    }
+
     /// Update all animation systems - call every frame
     pub fn update(&mut self, dt: Duration) {
         if !self.is_initialized {

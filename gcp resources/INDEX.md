@@ -1,26 +1,27 @@
 # GCP Resources Index
 
-**Last Updated**: 2026-01-25 (Migrated from L4 us-east1-b to T4 us-east4-a)
+**Last Updated**: 2026-01-19
 **Purpose**: Quick reference index for GCP documentation relevant to this project
 
 ## Quick Reference
 
-### GPU Pricing (us-east4 region - current)
+### GPU Pricing (us-east1 region)
 
 | GPU | Machine Type | On-Demand $/hr | Spot $/hr | Spot Savings |
 |-----|--------------|----------------|-----------|--------------|
-| NVIDIA T4 | n1-standard-4 | ~$0.35 | ~$0.10 | 71% |
-| NVIDIA L4 | g2-standard-4 | ~$0.70 | ~$0.25 | 64% |
+| NVIDIA T4 | n1-standard-4 | ~$0.35 | ~$0.11 | 69% |
+| NVIDIA L4 | g2-standard-4 | ~$0.70 | ~$0.24 | 66% |
 
 *Source: GPU pricing _ Google Cloud.pdf*
 
-### GPU Zone Availability (us-east4 - current region)
+### GPU Zone Availability (us-east1)
 
 | Zone | T4 | L4 | Notes |
 |------|----|----|-------|
-| us-east4-a | ✅ | ❌ | **Current VM location (2026-01-25)** |
-| us-east4-b | ✅ | ❌ | T4 available |
-| us-east4-c | ✅ | ❌ | T4 available |
+| us-east1-a | ❌ | ❌ | No GPUs |
+| us-east1-b | ❌ | ✅ | **Current VM location** |
+| us-east1-c | ✅ | ✅ | T4 + L4 available |
+| us-east1-d | ✅ | ✅ | T4 + L4 available |
 
 ### Spot VM Key Facts
 
@@ -35,13 +36,12 @@
 ### Creating Spot VMs
 
 ```bash
-# T4 Spot in us-east4-a (current configuration as of 2026-01-25)
 gcloud compute instances create INSTANCE_NAME \
     --provisioning-model=SPOT \
     --instance-termination-action=STOP \
-    --machine-type=n1-standard-4 \
-    --accelerator=type=nvidia-tesla-t4,count=1 \
-    --zone=us-east4-a
+    --machine-type=g2-standard-4 \
+    --accelerator=type=nvidia-l4,count=1 \
+    --zone=us-east1-b
 ```
 
 Key flags:
@@ -163,27 +163,28 @@ Is your workload fault-tolerant?
 
 ## Project-Specific Configuration
 
-### Current Setup (2026-01-25 - Migrated to T4)
+### Current Setup
 ```yaml
 Project: resume-page-430800
-VM Name: gpu-renderer-vm
-Zone: us-east4-a          # Changed from us-east1-b
-Machine Type: n1-standard-4
-GPU: nvidia-tesla-t4      # Changed from nvidia-l4
-Status: TERMINATED        # Auto-started by Cloud Function proxy
-Provisioning: SPOT
-Termination Action: STOP
-Auto-Stop: After 10 min idle (CPU < 5%)
-Estimated Cost: ~$5-15/month (60% cheaper than L4)
-```
-
-### Previous Setup (before 2026-01-25)
-```yaml
-# DEPRECATED - migrated to T4 for cost savings
 VM Name: gpu-renderer-vm
 Zone: us-east1-b
 Machine Type: g2-standard-4
 GPU: nvidia-l4
+Status: TERMINATED
+Provisioning: On-demand (should be Spot)
+```
+
+### Recommended Setup
+```yaml
+Project: resume-page-430800
+VM Name: gpu-renderer-vm
+Zone: us-east1-b
+Machine Type: g2-standard-4
+GPU: nvidia-l4
+Provisioning: SPOT
+Termination Action: STOP
+Auto-Stop: After 10 min idle
+Estimated Cost: ~$15-30/month
 ```
 
 ### Key Scripts

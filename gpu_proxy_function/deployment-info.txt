@@ -1,11 +1,11 @@
 # GPU Proxy Function Deployment Info
-# Generated: Sun Jan 25 08:41:52 PM EST 2026
+# Generated: Tue Jan 20 12:12:47 AM EST 2026
 
 FUNCTION_NAME=gpu-renderer-proxy
 FUNCTION_URL=https://us-central1-resume-page-430800.cloudfunctions.net/gpu-renderer-proxy
 PROJECT_ID=resume-page-430800
 REGION=us-central1
-GPU_VM_ZONE=us-east4-a
+GPU_VM_ZONE=us-east1-b
 GPU_VM_NAME=gpu-renderer-vm
 
 # Test commands:

@@ -18,8 +18,7 @@ set -e
 PROJECT_ID="${PROJECT_ID:-resume-page-430800}"
 REGION="${REGION:-us-central1}"
 FUNCTION_NAME="gpu-renderer-proxy"
-# 2026-01-25: Migrated from us-east1-b (L4) to us-east4-a (T4) for 60% cost savings
-ZONE="${ZONE:-us-east4-a}"
+ZONE="${ZONE:-us-east1-b}"
 INSTANCE_NAME="${INSTANCE_NAME:-gpu-renderer-vm}"
 
 echo "========================================"

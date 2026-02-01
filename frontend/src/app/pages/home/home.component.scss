@@ -51,8 +51,10 @@
   position: relative;
 
   .hero-photo {
-    width: 140px;
-    height: 140px;
+    // Use dynamic size from JS if available, otherwise fall back to fixed size
+    // Dynamic size = min(naturalWidth, naturalHeight) to maximize face visibility
+    width: var(--photo-size, 200px);
+    height: var(--photo-size, 200px);
     border-radius: 50%;
     object-fit: cover;
     border: 3px solid var(--accent-primary);
@@ -67,7 +69,7 @@
 
   .photo-accent-ring {
     position: absolute;
-    inset: -10px;
+    inset: -12px;
     border-radius: 50%;
     border: 2px solid var(--accent-secondary);
     opacity: 0.4;
@@ -114,10 +116,13 @@
 }
 
 .hero-tagline {
-  font-size: clamp(1rem, 3vw, 1.3rem);
+  font-size: clamp(0.95rem, 2.5vw, 1.15rem);
   color: var(--accent-secondary);
-  margin: 1rem 0 0 0;
+  margin: 1.5rem 0 0 0;
   font-style: italic;
+  line-height: 1.6;
+  max-width: 600px;
+  text-wrap: balance;
 }
 
 // ===============================
@@ -417,8 +422,8 @@
   }
 
   .hero-photo-wrapper .hero-photo {
-    width: 160px;
-    height: 160px;
+    width: var(--photo-size, 240px);
+    height: var(--photo-size, 240px);
   }
 
   .nav-buttons-grid {
@@ -459,8 +464,8 @@
   }
 
   .hero-photo-wrapper .hero-photo {
-    width: 180px;
-    height: 180px;
+    width: var(--photo-size, 280px);
+    height: var(--photo-size, 280px);
   }
 
   .nav-buttons-grid {
@@ -482,8 +487,8 @@
 // ===============================
 @media (min-width: 1280px) {
   .hero-photo-wrapper .hero-photo {
-    width: 200px;
-    height: 200px;
+    width: var(--photo-size, 320px);
+    height: var(--photo-size, 320px);
   }
 
   .hero-container {

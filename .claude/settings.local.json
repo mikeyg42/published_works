@@ -54,12 +54,38 @@
       "mcp__serena__list_memories",
       "mcp__serena__search_for_pattern",
       "mcp__serena__get_symbols_overview",
-      "Bash(gcloud compute instances describe:*)"
+      "mcp__serena__check_onboarding_performed",
+      "mcp__serena__think_about_task_adherence",
+      "mcp__serena__insert_after_symbol",
+      "mcp__serena__replace_symbol_body"
     ],
     "deny": [],
     "ask": []
   },
   "enabledMcpjsonServers": [
     "serena"
-  ]
+  ],
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/message-persistence-hook.sh"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/todo-check-hook.sh"
+          }
+        ]
+      }
+    ]
+  }
 }

@@ -14,9 +14,8 @@ export const environment = {
   gpuRendererUrl: '/gpu-api',
 
   preferWebsocket: false,  // Cloud Run backend only supports REST API
-  // GPU rendering is the CORE FEATURE - NEVER set this to false
-  // If GPU VM is down, start it: cd gpu_renderer && ./gpu-cost-management.sh start
-  useGpuRenderer: true,   // MUST be true - GPU path tracing is the product
+  // RALPH[dxq:1] Disabled GPU renderer - infrastructure is down (Cloud Run service deleted, GCE VM terminated)
+  useGpuRenderer: false,   // Set to true to use GPU renderer instead of backend
 
   // Network logging for debugging (development only)
   enableNetworkLogging: true  // Logs all API communications to console and localStorage

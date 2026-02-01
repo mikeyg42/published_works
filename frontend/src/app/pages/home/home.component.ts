@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ElementRef, ViewChild, AfterViewInit, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { SocialLinksComponent, SocialLink } from '../../shared/components/social-links/social-links.component';
@@ -16,13 +16,18 @@ import { NavButtonComponent } from '../../shared/components/nav-button/nav-butto
     NavButtonComponent
   ]
 })
-export class HomeComponent {
+export class HomeComponent implements AfterViewInit, OnDestroy {
+  @ViewChild('heroPhoto') heroPhotoRef!: ElementRef<HTMLImageElement>;
+
   // Profile assets
-  profileImageUrl = 'https://storage.googleapis.com/resume_page/content/MichaelHeadshot2.jpg';
+  profileImageUrl = 'https://storage.googleapis.com/resume_page/content/MichaelHeadshot3.jpg';
+
+  // Dynamic photo sizing based on natural image dimensions
+  photoSize: number | null = null;
   resumeUrl = 'https://storage.googleapis.com/resume_page/content/MichaelResume.pdf';
 
   // Hero content
-  heroTagline = 'Bridging neuroscience research and software engineering';
+  heroTagline = 'I relish hard problems in complex topics. Through collaboration, exploration, and experimentation, I navigate complexity to find simplicity.';
 
   // Current year for footer
   currentYear = new Date().getFullYear();
@@ -72,4 +77,42 @@ export class HomeComponent {
     { name: 'LinkedIn', url: 'https://linkedin.com/in/mikeyg42', icon: 'bi-linkedin' },
     { name: 'PubMed', url: 'https://pubmed.ncbi.nlm.nih.gov/?term=Michael+D+Glendinning', icon: 'bi-journal-medical' }
   ];
+
+  ngAfterViewInit(): void {
+    // If image is already cached/loaded, calculate size immediately
+    if (this.heroPhotoRef?.nativeElement?.complete) {
+      this.calculatePhotoSize();
+    }
+  }
+
+  ngOnDestroy(): void {
+    // Cleanup if needed
+  }
+
+  @HostListener('window:resize')
+  onResize(): void {
+    this.calculatePhotoSize();
+  }
+
+  onImageLoad(): void {
+    this.calculatePhotoSize();
+  }
+
+  private calculatePhotoSize(): void {
+    const img = this.heroPhotoRef?.nativeElement;
+    if (img && img.naturalWidth && img.naturalHeight) {
+      // Use min(width, height) so the circle captures as much of the face as possible
+      // This ensures the "cookie cutter" circle diameter equals the shorter edge of the image
+      const naturalMin = Math.min(img.naturalWidth, img.naturalHeight);
+
+      // Scale down for layout purposes - max size based on viewport
+      // Increased sizes to show more of the face
+      const maxSize = window.innerWidth >= 1280 ? 320 :
+                      window.innerWidth >= 1024 ? 280 :
+                      window.innerWidth >= 768 ? 240 : 200;
+
+      // Use the smaller of natural min dimension or layout max
+      this.photoSize = Math.min(naturalMin, maxSize);
+    }
+  }
 }

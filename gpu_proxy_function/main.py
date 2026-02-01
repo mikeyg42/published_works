@@ -43,9 +43,8 @@ import logging
 from datetime import datetime, timezone, timedelta
 
 # Configuration
-# 2026-01-25: Migrated from us-east1-b (L4) to us-east4-a (T4) for 60% cost savings
 PROJECT_ID = os.environ.get('PROJECT_ID', 'resume-page-430800')
-ZONE = os.environ.get('ZONE', 'us-east4-a')
+ZONE = os.environ.get('ZONE', 'us-east1-b')
 INSTANCE_NAME = os.environ.get('INSTANCE_NAME', 'gpu-renderer-vm')
 GPU_RENDERER_PORT = 8080
 STARTUP_TIMEOUT = 180  # Max seconds to wait for VM startup

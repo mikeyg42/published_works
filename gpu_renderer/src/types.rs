@@ -18,6 +18,13 @@ pub struct MazeCell {
     #[serde(rename = "isWall")]
     pub is_wall: bool,
     pub vertices: Vec<Point3>,
+    /// Component ID for grouping cells (optional, for glow effects)
+    #[serde(rename = "componentId", default)]
+    pub component_id: Option<u32>,
+    /// Indices of edges that border non-wall cells (for wall extrusion)
+    /// If not provided, computed from neighbor analysis
+    #[serde(rename = "wallEdges", default)]
+    pub wall_edges: Option<Vec<usize>>,
 }
 
 /// MazeDimensions supports multiple JSON formats:

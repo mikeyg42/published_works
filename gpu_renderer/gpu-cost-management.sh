@@ -14,14 +14,6 @@
 #             - Added DCGM exporter for GPU metrics
 #             - Added monitoring metadata to VM creation
 #             - Fixed variable substitution in startup scripts
-# 2026-01-25: GPU DRIVER FIX - Fixed NVIDIA driver installation on COS
-#             - Added explicit `cos-extensions install gpu` command
-#             - Fixed nvidia-smi path to /var/lib/nvidia/bin/nvidia-smi
-#             - Root cause: install-nvidia-driver=true metadata unreliable
-# 2026-01-26: COS DOCKER FIX - Fixed Docker GPU access on Container-Optimized OS
-#             - Use device mounting instead of --runtime=nvidia (not available on COS)
-#             - Use docker-credential-gcr for Artifact Registry auth
-#             - Mount /dev/nvidia*, /var/lib/nvidia/lib64, /var/lib/nvidia/bin
 #
 # COST COMPARISON:
 #   L4 on-demand:  ~$0.70/hr  = $504/month if always on
@@ -33,12 +25,11 @@
 set -e
 
 PROJECT_ID="${PROJECT_ID:-resume-page-430800}"
-# Zone: All scripts now use us-east4-a (T4 available here, closest to NYC)
-# - deploy-compute-engine.sh: us-east4-a
-# - gpu_proxy_function/main.py: us-east4-a
-# - gpu_proxy_function/deploy.sh: us-east4-a
-# 2026-01-25: Migrated from us-east1-b (L4) to us-east4-a (T4) for 60% cost savings
-ZONE="${ZONE:-us-east4-a}"  # T4 spot @ $0.10/hr (was L4 @ $0.25/hr)
+# Zone: All scripts now use us-east1-b (L4 available here)
+# - deploy-compute-engine.sh: us-east1-b
+# - gpu_proxy_function/main.py: us-east1-b
+# - gpu_proxy_function/deploy.sh: us-east1-b
+ZONE="${ZONE:-us-east1-b}"  # Current VM location - L4 available
 INSTANCE_NAME="${INSTANCE_NAME:-gpu-renderer-vm}"
 
 # Configuration
@@ -290,74 +281,26 @@ exec > /var/log/startup-script.log 2>&1
 echo "=== Startup at \$(date) ==="
 
 # Wait for Docker
-echo "Waiting for Docker daemon..."
 for i in {1..30}; do docker info &>/dev/null && break; sleep 2; done
-echo "Docker is ready."
 
-# Install NVIDIA drivers explicitly (don't rely on metadata flag alone)
-# The install-nvidia-driver=true metadata is unreliable on COS
-echo "Installing NVIDIA GPU drivers via cos-extensions..."
-cos-extensions install gpu 2>&1 || echo "cos-extensions install completed (may show warnings)"
+# Wait for NVIDIA drivers
+for i in {1..120}; do nvidia-smi &>/dev/null && break; sleep 5; done
+nvidia-smi
 
-# Wait for drivers to be ready (nvidia-smi is at /var/lib/nvidia/bin/ on COS)
-echo "Waiting for nvidia-smi to become available..."
-for i in {1..60}; do
-    if /var/lib/nvidia/bin/nvidia-smi &>/dev/null; then
-        echo "NVIDIA drivers ready!"
-        /var/lib/nvidia/bin/nvidia-smi
-        break
-    fi
-    echo "  Attempt \$i/60 - drivers not ready yet"
-    sleep 5
-done
+# Configure Docker auth
+mkdir -p /root/.docker
+cat > /root/.docker/config.json << 'DOCKERCFG'
+{"credHelpers":{"gcr.io":"gcr","us-central1-docker.pkg.dev":"gcr","us-docker.pkg.dev":"gcr"}}
+DOCKERCFG
 
-# Verify GPU is accessible
-if ! /var/lib/nvidia/bin/nvidia-smi &>/dev/null; then
-    echo "ERROR: NVIDIA drivers failed to install after 5 minutes!"
-    echo "Check cos-extensions output above for errors."
-    exit 1
-fi
-
-# Configure Docker auth for Artifact Registry
-# On COS, use docker-credential-gcr helper
-echo "Configuring Docker authentication..."
-docker-credential-gcr configure-docker --registries=us-central1-docker.pkg.dev 2>/dev/null || {
-    echo "Credential helper config may have already been set"
-}
-
-# Pull GPU renderer image
+# Pull and run GPU renderer
 IMAGE="${IMAGE_URL}"
 echo "Pulling \${IMAGE}..."
-docker pull \${IMAGE} || {
-    echo "ERROR: Failed to pull image. Check service account permissions."
-    exit 1
-}
-
-# Stop any existing container
+docker pull \${IMAGE}
 docker stop gpu-renderer 2>/dev/null || true
 docker rm gpu-renderer 2>/dev/null || true
-
-# Start GPU renderer with device mounting (COS doesn't support --runtime=nvidia)
-# Mount NVIDIA devices and libraries directly
-echo "Starting GPU renderer container..."
-docker run -d --name gpu-renderer --restart=always -p 8080:8080 \\
-    --device /dev/nvidia0 --device /dev/nvidiactl --device /dev/nvidia-uvm \\
-    -v /var/lib/nvidia/lib64:/usr/local/nvidia/lib64 \\
-    -v /var/lib/nvidia/bin:/usr/local/nvidia/bin \\
-    -e LD_LIBRARY_PATH=/usr/local/nvidia/lib64 \\
-    -e PORT=8080 -e RUST_LOG=info -e WGPU_BACKEND=vulkan \\
-    \${IMAGE}
-
-# Verify container started
-sleep 5
-if docker ps | grep -q gpu-renderer; then
-    echo "GPU renderer container started successfully"
-    docker logs gpu-renderer 2>&1 | tail -10
-else
-    echo "ERROR: GPU renderer container failed to start"
-    docker logs gpu-renderer 2>&1 | tail -30
-    exit 1
-fi
+docker run -d --name gpu-renderer --restart=always -p 8080:8080 --gpus all \\
+    -e PORT=8080 -e RUST_LOG=info -e WGPU_BACKEND=vulkan \${IMAGE}
 
 # Start DCGM exporter for GPU metrics
 echo "Starting DCGM exporter..."
@@ -458,74 +401,26 @@ exec > /var/log/startup-script.log 2>&1
 echo "=== Startup at \$(date) ==="
 
 # Wait for Docker
-echo "Waiting for Docker daemon..."
 for i in {1..30}; do docker info &>/dev/null && break; sleep 2; done
-echo "Docker is ready."
 
-# Install NVIDIA drivers explicitly (don't rely on metadata flag alone)
-# The install-nvidia-driver=true metadata is unreliable on COS
-echo "Installing NVIDIA GPU drivers via cos-extensions..."
-cos-extensions install gpu 2>&1 || echo "cos-extensions install completed (may show warnings)"
+# Wait for NVIDIA drivers
+for i in {1..120}; do nvidia-smi &>/dev/null && break; sleep 5; done
+nvidia-smi
 
-# Wait for drivers to be ready (nvidia-smi is at /var/lib/nvidia/bin/ on COS)
-echo "Waiting for nvidia-smi to become available..."
-for i in {1..60}; do
-    if /var/lib/nvidia/bin/nvidia-smi &>/dev/null; then
-        echo "NVIDIA drivers ready!"
-        /var/lib/nvidia/bin/nvidia-smi
-        break
-    fi
-    echo "  Attempt \$i/60 - drivers not ready yet"
-    sleep 5
-done
+# Configure Docker auth
+mkdir -p /root/.docker
+cat > /root/.docker/config.json << 'DOCKERCFG'
+{"credHelpers":{"gcr.io":"gcr","us-central1-docker.pkg.dev":"gcr","us-docker.pkg.dev":"gcr"}}
+DOCKERCFG
 
-# Verify GPU is accessible
-if ! /var/lib/nvidia/bin/nvidia-smi &>/dev/null; then
-    echo "ERROR: NVIDIA drivers failed to install after 5 minutes!"
-    echo "Check cos-extensions output above for errors."
-    exit 1
-fi
-
-# Configure Docker auth for Artifact Registry
-# On COS, use docker-credential-gcr helper
-echo "Configuring Docker authentication..."
-docker-credential-gcr configure-docker --registries=us-central1-docker.pkg.dev 2>/dev/null || {
-    echo "Credential helper config may have already been set"
-}
-
-# Pull GPU renderer image
+# Pull and run GPU renderer
 IMAGE="${IMAGE_URL}"
 echo "Pulling \${IMAGE}..."
-docker pull \${IMAGE} || {
-    echo "ERROR: Failed to pull image. Check service account permissions."
-    exit 1
-}
-
-# Stop any existing container
+docker pull \${IMAGE}
 docker stop gpu-renderer 2>/dev/null || true
 docker rm gpu-renderer 2>/dev/null || true
-
-# Start GPU renderer with device mounting (COS doesn't support --runtime=nvidia)
-# Mount NVIDIA devices and libraries directly
-echo "Starting GPU renderer container..."
-docker run -d --name gpu-renderer --restart=always -p 8080:8080 \\
-    --device /dev/nvidia0 --device /dev/nvidiactl --device /dev/nvidia-uvm \\
-    -v /var/lib/nvidia/lib64:/usr/local/nvidia/lib64 \\
-    -v /var/lib/nvidia/bin:/usr/local/nvidia/bin \\
-    -e LD_LIBRARY_PATH=/usr/local/nvidia/lib64 \\
-    -e PORT=8080 -e RUST_LOG=info -e WGPU_BACKEND=vulkan \\
-    \${IMAGE}
-
-# Verify container started
-sleep 5
-if docker ps | grep -q gpu-renderer; then
-    echo "GPU renderer container started successfully"
-    docker logs gpu-renderer 2>&1 | tail -10
-else
-    echo "ERROR: GPU renderer container failed to start"
-    docker logs gpu-renderer 2>&1 | tail -30
-    exit 1
-fi
+docker run -d --name gpu-renderer --restart=always -p 8080:8080 --gpus all \\
+    -e PORT=8080 -e RUST_LOG=info -e WGPU_BACKEND=vulkan \${IMAGE}
 
 # Start DCGM exporter for GPU metrics
 echo "Starting DCGM exporter..."

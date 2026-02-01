@@ -3,12 +3,15 @@
   <section class="hero-section">
     <div class="hero-container">
       <!-- Profile Photo -->
-      <div class="hero-photo-wrapper">
+      <div class="hero-photo-wrapper"
+           [style.--photo-size]="photoSize ? photoSize + 'px' : null">
         <img
+          #heroPhoto
           [src]="profileImageUrl"
           alt="Michael Glendinning"
           class="hero-photo"
           loading="eager"
+          (load)="onImageLoad()"
         >
         <div class="photo-accent-ring"></div>
       </div>
@@ -16,8 +19,8 @@
       <!-- Hero Content -->
       <div class="hero-content">
         <h1 class="hero-name">Michael Glendinning</h1>
-        <p class="hero-title">Neuroscience Researcher <span class="separator">|</span> Software Engineer</p>
-        <p class="hero-tagline serif-accent">"{{ heroTagline }}"</p>
+        <p class="hero-title">Scientist <span class="separator">|</span> data enthusiast</p>
+        <p class="hero-tagline serif-accent">{{ heroTagline }}</p>
       </div>
     </div>
 
@@ -33,14 +36,6 @@
         label="Projects"
         routerLink="/projects"
         icon="bi-code-square"
-      ></app-nav-button>
-
-      <app-nav-button
-        label="Training"
-        routerLink="/training"
-        icon="bi-mortarboard"
-        subtitle="Coming Soon"
-        [disabled]="true"
       ></app-nav-button>
     </nav>
   </section>

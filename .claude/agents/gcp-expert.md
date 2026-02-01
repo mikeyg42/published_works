@@ -39,35 +39,34 @@ The agent has access to these official Google Cloud documents in `gcp resources/
 ### Current Infrastructure
 - **Project ID**: resume-page-430800
 - **GPU VM**: gpu-renderer-vm (Compute Engine)
-- **Current Zone**: us-east4-a (Northern Virginia, closest to NYC with T4)
-- **Current GPU**: NVIDIA T4 (n1-standard-4)
-- **Status**: TERMINATED (cost savings, auto-started by Cloud Function proxy)
+- **Current Zone**: us-east1-b
+- **Current GPU**: NVIDIA L4 (g2-standard-4)
+- **Status**: TERMINATED (cost savings)
 
-### GPU Availability (us-east4 - used for T4)
+### GPU Availability in us-east1
 | Zone | T4 | L4 |
 |------|----|----|
-| us-east4-a | ✅ | ❌ |
-| us-east4-b | ✅ | ❌ |
-| us-east4-c | ✅ | ❌ |
+| us-east1-b | ❌ | ✅ |
+| us-east1-c | ✅ | ✅ |
+| us-east1-d | ✅ | ✅ |
 
 ### Cost Comparison (Hourly)
 | GPU | On-Demand | Spot |
 |-----|-----------|------|
-| T4 (n1-standard-4) | ~$0.35 | ~$0.10 |
-| L4 (g2-standard-4) | ~$0.70 | ~$0.25 |
+| T4 (n1-standard-4) | ~$0.35 | ~$0.11 |
+| L4 (g2-standard-4) | ~$0.70 | ~$0.24 |
 
-### Recommended Configuration (2026-01-25 Migration)
-- **GPU**: T4 Spot in us-east4-a
-- **Cost**: ~$0.10/hr (60% savings vs L4 spot)
-- **With auto-stop**: ~$5-15/month for typical usage
-- **Migration Note**: Moved from L4 (us-east1-b) to T4 (us-east4-a) on 2026-01-25
+### Recommended Configuration
+- **GPU**: L4 Spot in us-east1-b (no zone change needed)
+- **Cost**: ~$0.24/hr (vs $0.70/hr on-demand = 66% savings)
+- **With auto-stop**: ~$15-30/month for typical usage
 
 ## Usage Examples
 
 ### Code Review Questions
 - "Is this VM configuration using spot pricing correctly?"
 - "Are we in a zone that supports this GPU type?"
-- "Is this the right machine type for a T4 GPU?"
+- "Is this the right machine type for an L4 GPU?"
 
 ### Configuration Validation
 - "Validate the gpu-cost-management.sh script against GCP best practices"

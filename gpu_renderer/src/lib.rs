@@ -6,6 +6,7 @@ pub mod animation;
 pub mod error_handling;
 pub mod types;
 pub mod cube_test;
+pub mod geometry_builder;
 
 #[cfg(feature = "ai-diagnosis")]
 pub mod claude_agent;
@@ -17,6 +18,7 @@ pub use material_loader::{MaterialRegistry, TextureSet, MaterialParams, TextureF
 pub use animation::{AnimationState, Vec3 as AnimVec3, TweenGroup, Easing};
 pub use types::{MazeCell, MazeData, Point3, MazeDimensions};
 pub use cube_test::CubeTestRenderer;
+pub use geometry_builder::{GeometryBuilder, GeometryConfig, GeometryOutput, build_maze_geometry};
 
 #[cfg(feature = "ai-diagnosis")]
 pub use claude_agent::{ClaudeRenderAssistant, RenderParams};

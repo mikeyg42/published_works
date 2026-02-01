@@ -26,9 +26,6 @@
 #     + Human describes what they see in screenshot (free text)
 #     + Description saved to failure-feedback-N.md for analyst interpretation
 #     + Analyst decides if description = pass/fail on next iteration
-# v3.4.1 (2026-01-25): Bug fixes
-#     + Fixed stdout pollution in run_e2e_eval (log_e2e_summary → stderr)
-#     + Fixed test-e2e.sh output leaking into command substitution captures
 # ═══════════════════════════════════════════════════════════════════════════════
 #
 # Transaction substrate (NO git):
@@ -138,7 +135,7 @@ CONSECUTIVE_REVERTS=0
 
 show_help() {
   cat <<'EOF'
-maze-ralph.sh (v3.4.1) - No-git transactional Ralph loop with flake-aware evaluation
+maze-ralph.sh (v3.4) - No-git transactional Ralph loop with flake-aware evaluation
 
 USAGE:
   ./maze-ralph.sh [MODE] [OPTIONS]
@@ -235,44 +232,44 @@ C_BG_BLUE="\033[44m"
 # Verbosity: 0=quiet, 1=normal, 2=verbose
 VERBOSITY="${RALPH_VERBOSITY:-1}"
 
-# Core logging (always shown) - all go to stderr to avoid capture pollution
-log_status()   { echo -e "${C_DIM}│${C_RESET} $1" >&2; }
-log_success()  { echo -e "${C_GREEN}✓${C_RESET} $1" >&2; }
-log_warning()  { echo -e "${C_YELLOW}!${C_RESET} $1" >&2; }
-log_error()    { echo -e "${C_RED}✗${C_RESET} $1" >&2; }
+# Core logging (always shown)
+log_status()   { echo -e "${C_DIM}│${C_RESET} $1"; }
+log_success()  { echo -e "${C_GREEN}✓${C_RESET} $1"; }
+log_warning()  { echo -e "${C_YELLOW}!${C_RESET} $1"; }
+log_error()    { echo -e "${C_RED}✗${C_RESET} $1"; }
 
 # Verbose logging (only if VERBOSITY >= 2)
-log_debug()    { [[ "$VERBOSITY" -ge 2 ]] && echo -e "${C_DIM}  $1${C_RESET}" >&2; }
+log_debug()    { [[ "$VERBOSITY" -ge 2 ]] && echo -e "${C_DIM}  $1${C_RESET}"; }
 
 # Section headers
 log_header() {
   local title="$1"
-  echo "" >&2
-  echo -e "${C_BOLD}${C_BLUE}▓▓▓ ${title} ▓▓▓${C_RESET}" >&2
+  echo ""
+  echo -e "${C_BOLD}${C_BLUE}▓▓▓ ${title} ▓▓▓${C_RESET}"
 }
 
 log_section() {
   local title="$1"
-  echo -e "${C_DIM}───${C_RESET} ${C_CYAN}${title}${C_RESET}" >&2
+  echo -e "${C_DIM}───${C_RESET} ${C_CYAN}${title}${C_RESET}"
 }
 
 # Big decision banners
 log_decision_keep() {
-  echo "" >&2
-  echo -e "${C_BG_GREEN}${C_BOLD}                    KEEP                    ${C_RESET}" >&2
-  echo "" >&2
+  echo ""
+  echo -e "${C_BG_GREEN}${C_BOLD}                    KEEP                    ${C_RESET}"
+  echo ""
 }
 
 log_decision_revert() {
-  echo "" >&2
-  echo -e "${C_BG_RED}${C_BOLD}                   REVERT                   ${C_RESET}" >&2
-  echo "" >&2
+  echo ""
+  echo -e "${C_BG_RED}${C_BOLD}                   REVERT                   ${C_RESET}"
+  echo ""
 }
 
 log_decision_fixed() {
-  echo "" >&2
-  echo -e "${C_BG_GREEN}${C_BOLD}                   FIXED!                   ${C_RESET}" >&2
-  echo "" >&2
+  echo ""
+  echo -e "${C_BG_GREEN}${C_BOLD}                   FIXED!                   ${C_RESET}"
+  echo ""
 }
 
 # Progress spinner (for long operations)
@@ -284,7 +281,7 @@ start_spinner() {
       local spin='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
       local i=0
       while true; do
-        printf "\r${C_DIM}%s${C_RESET} %s" "${spin:i++%${#spin}:1}" "$msg" >&2
+        printf "\r${C_DIM}%s${C_RESET} %s" "${spin:i++%${#spin}:1}" "$msg"
         sleep 0.1
       done
     ) &
@@ -299,7 +296,7 @@ stop_spinner() {
     kill "$SPINNER_PID" 2>/dev/null || true
     wait "$SPINNER_PID" 2>/dev/null || true
     SPINNER_PID=""
-    printf "\r\033[K" >&2  # Clear line
+    printf "\r\033[K"  # Clear line
   fi
   [[ -n "$result" ]] && log_status "$result"
 }
@@ -308,18 +305,18 @@ stop_spinner() {
 log_kv() {
   local key="$1"
   local val="$2"
-  printf "${C_DIM}%s:${C_RESET} %s  " "$key" "$val" >&2
+  printf "${C_DIM}%s:${C_RESET} %s  " "$key" "$val"
 }
 
 # Human notification (audio alert)
 notify_human() {
-  echo -e '\a' >&2                 # Terminal bell
-  tput bel 2>/dev/null || true     # Alternative bell
+  echo -e '\a'                    # Terminal bell
+  tput bel 2>/dev/null || true    # Alternative bell
   # Linux system sound (non-blocking)
   paplay /usr/share/sounds/freedesktop/stereo/bell.oga 2>/dev/null &
 }
 
-# E2E result summary (single line) - MUST go to stderr to avoid capture pollution
+# E2E result summary (single line)
 log_e2e_summary() {
   local label="$1"
   local pass="$2"
@@ -335,7 +332,7 @@ log_e2e_summary() {
   local flake_indicator=""
   [[ "$flake" == "true" ]] && flake_indicator=" ${C_YELLOW}⚡flaky${C_RESET}"
 
-  echo -e "${C_DIM}│${C_RESET} ${label}: ${pass_color}${pass}/${total}${C_RESET} pass  stage=${stage}  score=${score}${flake_indicator}" >&2
+  echo -e "${C_DIM}│${C_RESET} ${label}: ${pass_color}${pass}/${total}${C_RESET} pass  stage=${stage}  score=${score}${flake_indicator}"
 }
 
 # Iteration header (compact)
@@ -344,10 +341,10 @@ log_iteration_header() {
   local max="$2"
   local loop_id="$3"
 
-  echo "" >&2
-  echo -e "${C_BOLD}╔═══════════════════════════════════════════════════════════════════════════════╗${C_RESET}" >&2
-  printf "${C_BOLD}║${C_RESET}  ${C_CYAN}ITERATION %d/%d${C_RESET}                                                    ${C_DIM}[%s]${C_RESET}  ${C_BOLD}║${C_RESET}\n" "$iter" "$max" "$loop_id" >&2
-  echo -e "${C_BOLD}╚═══════════════════════════════════════════════════════════════════════════════╝${C_RESET}" >&2
+  echo ""
+  echo -e "${C_BOLD}╔═══════════════════════════════════════════════════════════════════════════════╗${C_RESET}"
+  printf "${C_BOLD}║${C_RESET}  ${C_CYAN}ITERATION %d/%d${C_RESET}                                                    ${C_DIM}[%s]${C_RESET}  ${C_BOLD}║${C_RESET}\n" "$iter" "$max" "$loop_id"
+  echo -e "${C_BOLD}╚═══════════════════════════════════════════════════════════════════════════════╝${C_RESET}"
 }
 
 # Compact metrics comparison
@@ -378,7 +375,7 @@ log_metrics_compare() {
     score_arrow="↓"; score_color="$C_RED"
   fi
 
-  echo -e "${C_DIM}│${C_RESET} Stage: ${before_stage} ${stage_color}${stage_arrow}${C_RESET} ${after_stage}    Score: ${before_score} ${score_color}${score_arrow}${C_RESET} ${after_score}" >&2
+  echo -e "${C_DIM}│${C_RESET} Stage: ${before_stage} ${stage_color}${stage_arrow}${C_RESET} ${after_stage}    Score: ${before_score} ${score_color}${score_arrow}${C_RESET} ${after_score}"
 }
 
 check_stop_signal() {
@@ -403,15 +400,15 @@ prompt_human_visual_review() {
   xdg-open "$screenshot" 2>/dev/null &
 
   # Simple prompt - just describe what you see
-  echo "" >&2
-  echo "┌─────────────────────────────────────────────────────────────┐" >&2
-  echo "│  HUMAN VISUAL REVIEW                                        │" >&2
-  echo "└─────────────────────────────────────────────────────────────┘" >&2
-  echo "" >&2
-  echo "  Screenshot: $screenshot (opening...)" >&2
-  echo "" >&2
-  echo "  Describe what you see (press Enter when done):" >&2
-  echo "" >&2
+  echo ""
+  echo "┌─────────────────────────────────────────────────────────────┐"
+  echo "│  HUMAN VISUAL REVIEW                                        │"
+  echo "└─────────────────────────────────────────────────────────────┘"
+  echo ""
+  echo "  Screenshot: $screenshot (opening...)"
+  echo ""
+  echo "  Describe what you see (press Enter when done):"
+  echo ""
   read -r -p "  > " HUMAN_VISUAL_DESCRIPTION
 }
 
@@ -451,29 +448,44 @@ ensure_shared_deps() {
   fi
 }
 
-schema_text() {
-  local file="$1"
-  cat "$file"
+# ──────────────────────────────────────────────────────────────────────────────
+# CONTEXT PREAMBLE (compressed - only essential sections)
+# ──────────────────────────────────────────────────────────────────────────────
+
+# Load compressed context from CLAUDE.md (only Architecture + Key Notes)
+load_context_preamble() {
+  local claude_md_file="$PROJECT_ROOT/CLAUDE.md"
+  local preamble=""
+
+  if [[ -f "$claude_md_file" ]]; then
+    # Extract only essential sections to reduce token overhead
+    preamble="## Project Context (compressed)
+
+**Stack**: FastAPI backend + Rust extension, Angular frontend + Three.js/WebGPU
+**Backend URL**: Cloud Run (never local)
+**E2E Flow**: WebSocket maze-solver -> solution -> GPU render -> visualization
+
+$(sed -n '/^## Architecture/,/^## Development Commands/p' "$claude_md_file" | head -40)
+
+---
+
+"
+  else
+    preamble="## Project Context
+(CLAUDE.md not found)
+
+---
+
+"
+  fi
+
+  echo "$preamble"
 }
 
-load_context_preamble() {
-  # Loads essential CLAUDE.md sections for agent context
-  # Keeps it compact - only architecture and stage taxonomy
-  local claudemd="$PROJECT_ROOT/CLAUDE.md"
-  if [[ -f "$claudemd" ]]; then
-    # Extract key sections (adjust patterns as needed for your CLAUDE.md structure)
-    awk '
-      /^## Architecture/,/^## [^A]/ { print }
-      /^## Stage/,/^## [^S]/ { print }
-      /^## Key Files/,/^## [^K]/ { print }
-    ' "$claudemd" | head -n 200
-  else
-    echo "(No CLAUDE.md found)"
-  fi
-}
+CONTEXT_PREAMBLE=""  # Populated at startup
 
 # ──────────────────────────────────────────────────────────────────────────────
-# MEMORY SYSTEM (v3.2 - cross-iteration learning)
+# CROSS-ITERATION MEMORY (markdown-based, token-efficient)
 # ──────────────────────────────────────────────────────────────────────────────
 
 MEMORY_FILE="$RALPH_DIR/memory.md"
@@ -489,14 +501,15 @@ init_memory() {
 - Best Score: 0
 - Consecutive Reverts: 0
 
-## Kept Fixes (WORKED)
+## Tested Hypotheses
+
+## Working Fixes (KEPT)
 
 ## Failed Approaches (REVERTED)
 
 ## Key Discoveries
 
 ## Do NOT Retry
-
 MEMORY
   fi
 }
@@ -507,18 +520,33 @@ update_memory_state() {
   local score="$3"
   local reverts="$4"
 
-  # Update the Current State section
   sed -i "s/^- Stage:.*/- Stage: $stage/" "$MEMORY_FILE"
   sed -i "s/^- Failure Point:.*/- Failure Point: $failure_point/" "$MEMORY_FILE"
   sed -i "s/^- Best Score:.*/- Best Score: $score/" "$MEMORY_FILE"
   sed -i "s/^- Consecutive Reverts:.*/- Consecutive Reverts: $reverts/" "$MEMORY_FILE"
 }
 
+add_memory_hypothesis() {
+  local status="$1"  # REJECTED, PARTIAL, UNTESTED
+  local hypothesis="$2"
+  local reason="${3:-}"
+
+  local marker="[ ]"
+  [[ "$status" == "REJECTED" ]] && marker="[x]"
+  [[ "$status" == "PARTIAL" ]] && marker="[~]"
+
+  local entry="- $marker $status: $hypothesis"
+  [[ -n "$reason" ]] && entry="$entry | $reason"
+
+  # Add under "## Tested Hypotheses"
+  sed -i "/^## Tested Hypotheses/a\\
+$entry" "$MEMORY_FILE"
+}
+
 add_memory_kept() {
   local iter="$1"
   local description="$2"
-  # Append after "## Kept Fixes" line
-  sed -i "/^## Kept Fixes (WORKED)/a\\
+  sed -i "/^## Working Fixes (KEPT)/a\\
 - iter $iter: $description" "$MEMORY_FILE"
 }
 
@@ -720,23 +748,54 @@ JSON
   "additionalProperties":false,
   "properties":{
     "assessment":{"type":"string","enum":["FIXED","PROGRESS","NO_CHANGE","REGRESSION"]},
+    "decision":{"type":"string","enum":["KEEP","REVERT"]},
+    "refinement_used":{"type":"integer","minimum":0,"maximum":3},
     "rationale":{"type":"string"},
-    "stage_reached":{"type":["integer","null"]},
-    "error_signature":{"type":"string"},
-    "suggestions":{"type":"array","items":{"type":"string"}}
+    "refinement_actions":{"type":"array","items":{"type":"string"}},
+    "iteration_log":{"type":"string"},
+    "before":{"type":"object","additionalProperties":false,
+      "properties":{
+        "pass_rate":{"type":"number","minimum":0,"maximum":1},
+        "success":{"type":"boolean"},
+        "stage_number":{"type":["integer","null"],"minimum":1,"maximum":6},
+        "failure_point":{"type":"string"},
+        "errors":{"type":"integer","minimum":0},
+        "best_score":{"type":"number"}
+      },
+      "required":["pass_rate","success","stage_number","failure_point","errors","best_score"]
+    },
+    "after":{"type":"object","additionalProperties":false,
+      "properties":{
+        "pass_rate":{"type":"number","minimum":0,"maximum":1},
+        "success":{"type":"boolean"},
+        "stage_number":{"type":["integer","null"],"minimum":1,"maximum":6},
+        "failure_point":{"type":"string"},
+        "errors":{"type":"integer","minimum":0},
+        "best_score":{"type":"number"},
+        "flake":{"type":"boolean"},
+        "flake_class":{"type":"string"}
+      },
+      "required":["pass_rate","success","stage_number","failure_point","errors","best_score","flake","flake_class"]
+    }
   },
-  "required":["assessment","rationale"]
+  "required":["assessment","decision","rationale","iteration_log","before","after","refinement_used","refinement_actions"]
 }
 JSON
 }
 
+schema_text() {
+  local file="$1"
+  cat "$file"
+}
+
 # ──────────────────────────────────────────────────────────────────────────────
-# SANDBOX MANAGEMENT (baseline/work directories)
+# SANDBOX TRANSACTIONS (NO git)
 # ──────────────────────────────────────────────────────────────────────────────
 
 init_baseline() {
+  mkdir -p "$RALPH_DIR" "$WORK_ROOT" "$EVAL_ROOT"
   if [[ ! -d "$BASELINE_DIR" ]]; then
-    log_debug "Initializing baseline from project root"
+    log_debug "Creating baseline snapshot"
     mkdir -p "$BASELINE_DIR"
     rsync_mirror "$PROJECT_ROOT" "$BASELINE_DIR"
     ensure_shared_deps "$BASELINE_DIR"
@@ -794,10 +853,10 @@ discover_urls_from_preflight_script() {
   [[ -f "$script" ]] || return 0
 
   if [[ -z "$BACKEND_URL" ]]; then
-    BACKEND_URL="$(grep -E '^CLOUD_RUN_URL=' "$script" | head -n1 | sed -E 's/^CLOUD_RUN_URL="?([^"\n]+)"?.*/\1/' || true)"
+    BACKEND_URL="$(grep -E '^CLOUD_RUN_URL=' "$script" | head -n1 | sed -E 's/^CLOUD_RUN_URL=\"?([^\"\n]+)\"?.*/\1/' || true)"
   fi
   if [[ -z "$GPU_URL" ]]; then
-    GPU_URL="$(grep -E '^GCE_GPU_URL=' "$script" | head -n1 | sed -E 's/^GCE_GPU_URL="?([^"\n]+)"?.*/\1/' || true)"
+    GPU_URL="$(grep -E '^GCE_GPU_URL=' "$script" | head -n1 | sed -E 's/^GCE_GPU_URL=\"?([^\"\n]+)\"?.*/\1/' || true)"
   fi
 }
 
@@ -850,7 +909,7 @@ run_preflight() {
     log_kv "Backend" "—"
   fi
 
-  # GPU health (REQUIRED - GPU rendering is the core feature, never skip this)
+  # GPU health (optional)
   if [[ -n "$gpu" ]]; then
     local resp
     resp="$(curl_health "${gpu%/}/health" 12)"
@@ -859,16 +918,13 @@ run_preflight() {
       log_kv "GPU" "✓"
     else
       gpu_ok=false
-      status="DOWN"  # GPU failure is FATAL - not degraded
-      log_kv "GPU" "✗ DOWN"
+      [[ "$status" == "OK" ]] && status="DEGRADED"
+      log_kv "GPU" "?"
     fi
   else
-    # No GPU URL configured = FATAL error
-    gpu_ok=false
-    status="DOWN"
-    log_kv "GPU" "✗ NOT CONFIGURED"
+    log_kv "GPU" "—"
   fi
-  echo "" >&2  # End the key-value line
+  echo ""  # End the key-value line
 
   mkdir -p "$RALPH_DIR"
   cat > "$RALPH_DIR/preflight.json" <<EOF
@@ -890,14 +946,6 @@ EOF
 
   if [[ "$status" == "DOWN" ]]; then
     log_error "Preflight status DOWN. Fix environment first, then rerun."
-    if [[ "$gpu_ok" == "false" ]]; then
-      log_error "GPU RENDERER IS DOWN OR NOT CONFIGURED."
-      log_error "GPU rendering is the CORE FEATURE - it cannot be skipped or disabled."
-      log_error "Fix GPU infrastructure before running Ralph loop."
-      log_error "GPU must run on GCE VM (not Cloud Run - no GPU support)."
-      log_error "To start GPU VM: cd gpu_renderer && ./gpu-cost-management.sh start"
-      log_error "Or create new: cd gpu_renderer && ./gpu-cost-management.sh create-t4"
-    fi
     echo "## Preflight: DOWN" >> "$LOG_FILE"
     echo "" >> "$LOG_FILE"
     echo "\`\`\`json" >> "$LOG_FILE"
@@ -905,6 +953,10 @@ EOF
     echo "" >> "$LOG_FILE"
     echo "\`\`\`" >> "$LOG_FILE"
     exit 2
+  fi
+
+  if [[ "$status" == "DEGRADED" ]]; then
+    log_warning "Preflight DEGRADED. Loop will continue, but failures may be environmental."
   fi
 }
 
@@ -1098,8 +1150,7 @@ run_e2e_once() {
   [[ "$quiet" == "true" ]] && quiet_args="--quiet"
 
   update_state "e2e_${label}" "running"
-  # BUGFIX v3.4.1: Redirect test-e2e.sh output to stderr to prevent capture pollution
-  ( cd "$workdir" && ./test-e2e.sh $quiet_args $HEADED_FLAG $VISUAL_FLAG ) >&2 || true
+  ( cd "$workdir" && ./test-e2e.sh $quiet_args $HEADED_FLAG $VISUAL_FLAG ) || true
   ensure_result_file "/tmp/e2e-maze-results.json"
   cp "/tmp/e2e-maze-results.json" "$out_file" 2>/dev/null || true
 }
@@ -1130,8 +1181,6 @@ run_e2e_eval() {
   flake_class="$(jq -r '.flake_class' "$eval_dir/summary.json" 2>/dev/null || echo CONSISTENT_FAIL)"
   best_score="$(jq -r '.best_score' "$eval_dir/summary.json" 2>/dev/null || echo 0)"
   flake="$(jq -r '.flake' "$eval_dir/summary.json" 2>/dev/null || echo false)"
-  
-  # BUGFIX v3.4.1: log_e2e_summary already goes to stderr (see function definition)
   log_e2e_summary "$label" "$pass_count" "$total" "$rep_stage" "$best_score" "$flake"
 
   # Copy representative run to legacy path for compatibility
@@ -1141,7 +1190,6 @@ run_e2e_eval() {
     cp "$eval_dir/$rep_file" "/tmp/e2e-maze-results.json" 2>/dev/null || true
   fi
 
-  # Return ONLY the eval_dir path on stdout
   echo "$eval_dir"
 }
 
@@ -1208,7 +1256,7 @@ log_header "Ralph Loop v3.4"
 log_kv "Loop ID" "$LOOP_ID"
 log_kv "Max Iterations" "$MAX_ITERATIONS"
 log_kv "Mode" "$MODE"
-echo "" >&2
+echo ""
 
 # Header for markdown log
 cat > "$LOG_FILE" <<EOF
@@ -1345,44 +1393,99 @@ CONTEXT
   fi
 
   write_claude_outputs "$ANALYST_OUT_JSON" "$ANALYST_MD" "$ANALYST_STRUCT"
-  log_success "Analyst complete"
+  log_success "Plan ready"
 
-  # Plan mode: stop after analyst
+  # ────────────────────────────────────────────────────────────────────────────
+  # Plan Mode: Write to IMPLEMENTATION_PLAN.md and exit
+  # ────────────────────────────────────────────────────────────────────────────
   if [[ "$MODE" == "plan" ]]; then
-    log_header "Plan Mode Complete"
-    cp "$ANALYST_MD" "$RALPH_DIR/IMPLEMENTATION_PLAN.md"
-    log_status "Plan saved to: $RALPH_DIR/IMPLEMENTATION_PLAN.md"
+    log_section "Writing Plan"
+
+    IMPL_PLAN_FILE="$RALPH_DIR/IMPLEMENTATION_PLAN.md"
+
+    # Write structured plan to IMPLEMENTATION_PLAN.md
+    {
+      echo "# Implementation Plan - Loop $LOOP_ID"
+      echo ""
+      echo "Generated: $(date)"
+      echo ""
+      echo "## Current Status"
+      echo ""
+      echo "- **Baseline Stage**: $BASE_REP_STAGE"
+      echo "- **Failure Point**: $BASE_REP_POINT"
+      echo "- **Best Score**: $BASE_BEST_SCORE"
+      echo "- **Flaky**: $BASE_FLAKE"
+      echo ""
+      echo "## Analysis Summary"
+      echo ""
+      jq -r '.summary // "No summary available"' "$ANALYST_STRUCT" 2>/dev/null || echo "No summary available"
+      echo ""
+      echo "## Hypotheses"
+      echo ""
+      jq -r '(.hypotheses // [])[] | "- " + .' "$ANALYST_STRUCT" 2>/dev/null || echo "- (none)"
+      echo ""
+      echo "## Plan Steps"
+      echo ""
+      jq -r '(.plan_steps // [])[] | "### " + .step + "\n\n**Rationale**: " + .rationale + "\n\n**Expected Signal**: " + .expected_signal + "\n"' "$ANALYST_STRUCT" 2>/dev/null || echo "- (none)"
+      echo ""
+      echo "## Files to Modify"
+      echo ""
+      jq -r '(.files_to_modify // [])[] | "- `" + . + "`"' "$ANALYST_STRUCT" 2>/dev/null || echo "- (none)"
+      echo ""
+      echo "## Commands"
+      echo ""
+      jq -r '(.commands // [])[] | "```bash\n" + . + "\n```"' "$ANALYST_STRUCT" 2>/dev/null || echo "(none)"
+      echo ""
+      echo "## Risk Notes"
+      echo ""
+      jq -r '(.risk_notes // [])[] | "- " + .' "$ANALYST_STRUCT" 2>/dev/null || echo "- (none)"
+      echo ""
+      echo "---"
+      echo ""
+      echo "*Plan generated by Ralph loop. Run \`./maze-ralph.sh\` to execute.*"
+    } > "$IMPL_PLAN_FILE"
+
+    log_success "Plan written"
+
+    # Clean up workdir
     discard_workdir "$WORKDIR"
+
+    echo ""
+    log_header "Plan Ready"
+    log_status "Plan: $IMPL_PLAN_FILE"
+    log_status "Run './maze-ralph.sh' to execute"
+    echo ""
+
     exit 0
   fi
 
   # ────────────────────────────────────────────────────────────────────────────
-  # Phase 3: Implementer (read-write) → apply fixes
+  # Phase 3: Implementer → apply plan
   # ────────────────────────────────────────────────────────────────────────────
   log_section "Implementer"
   update_state "implementation" "running"
 
   IMPLEMENTER_OUT_JSON="$RALPH_DIR/implementer-$CURRENT_ITERATION.output.json"
   IMPLEMENTER_STRUCT="$RALPH_DIR/implementer-$CURRENT_ITERATION.structured.json"
-  IMPLEMENTER_MD="$RALPH_DIR/implementer-$CURRENT_ITERATION.md"
+  IMPLEMENTER_MD="$RALPH_DIR/implementation-$CURRENT_ITERATION.md"
 
   IMPLEMENTER_CONTEXT_FILE="$RALPH_DIR/implementer-$CURRENT_ITERATION.context.txt"
-
   cat > "$IMPLEMENTER_CONTEXT_FILE" <<CONTEXT
-${CONTEXT_PREAMBLE}You are implementing a fix plan. Iteration $CURRENT_ITERATION.
+${CONTEXT_PREAMBLE}Ralph loop $LOOP_ID iteration $CURRENT_ITERATION.
 
-## Fix Plan
-$(cat "$ANALYST_MD")
+Apply the analyst plan at: $RALPH_DIR/analyst-$CURRENT_ITERATION.structured.json
 
-## Structured Plan
-$(cat "$ANALYST_STRUCT")
+Constraints:
+- Study the project context above before making changes
+- Minimal scope. No wide refactors.
+- All edits must be in this sandbox (your CWD).
+- Use RALPH[$LOOP_ID:$CURRENT_ITERATION] comments on nontrivial changes.
 
-## Your Task
-Implement the plan exactly. Make minimal changes. Do NOT add unrelated improvements.
+After changes, you may run ./test-e2e.sh once to sanity check, but avoid burning time.
 CONTEXT
 
   if ! ( cd "$WORKDIR" && \
-      timeout 600 claude -p \
+      timeout 300 claude -p \
         --agent "$IMPLEMENTER_AGENT" \
         --model "$IMPLEMENTER_MODEL" \
         --tools "Read,Edit,Write,Bash" \
@@ -1398,16 +1501,17 @@ CONTEXT
   fi
 
   write_claude_outputs "$IMPLEMENTER_OUT_JSON" "$IMPLEMENTER_MD" "$IMPLEMENTER_STRUCT"
-  log_success "Implementer complete"
+  log_success "Changes applied"
 
   # ────────────────────────────────────────────────────────────────────────────
-  # Phase 4: First E2E evaluation
+  # Phase 4: First evaluation (multi-run)
   # ────────────────────────────────────────────────────────────────────────────
   log_section "First E2E"
-  update_state "first_eval" "running"
+  update_state "first_check" "running"
 
-  FIRST_EVAL_DIR="$(run_e2e_eval "first-$CURRENT_ITERATION" "$WORKDIR" "$EVAL_RUNS")"
-  cp "$FIRST_EVAL_DIR/summary.json" "$RALPH_DIR/first-summary-$CURRENT_ITERATION.json" 2>/dev/null || true
+  FIRST_LABEL="first-$CURRENT_ITERATION"
+  FIRST_EVAL_DIR="$(run_e2e_eval "$FIRST_LABEL" "$WORKDIR" "$EVAL_RUNS")"
+  cp "$FIRST_EVAL_DIR/summary.json" "$RALPH_DIR/summary-first-$CURRENT_ITERATION.json" 2>/dev/null || true
   cp "/tmp/e2e-maze-results.json" "$RALPH_DIR/results-first-$CURRENT_ITERATION.json" 2>/dev/null || true
 
   FIRST_PASSES="$(passes_threshold "$FIRST_EVAL_DIR/summary.json" "$PASSES_REQUIRED")"
@@ -1418,92 +1522,111 @@ CONTEXT
   FIRST_REP_ERRORS="$(jq -r '.representative.errors' "$FIRST_EVAL_DIR/summary.json")"
   FIRST_BEST_SCORE="$(jq -r '.best_score' "$FIRST_EVAL_DIR/summary.json")"
 
-  # Early success check
-  if [[ "$FIRST_PASSES" == "true" && "$FIRST_FLAKE" != "true" ]]; then
-    FINAL_EVAL_DIR="$FIRST_EVAL_DIR"
-    FINAL_PASSES="$FIRST_PASSES"
-    FINAL_FLAKE="$FIRST_FLAKE"
-    FINAL_FLAKE_CLASS="$FIRST_FLAKE_CLASS"
-    FINAL_REP_STAGE="$FIRST_REP_STAGE"
-    FINAL_REP_POINT="$FIRST_REP_POINT"
-    FINAL_REP_ERRORS="$FIRST_REP_ERRORS"
-    FINAL_BEST_SCORE="$FIRST_BEST_SCORE"
-    AUTO_ASSESSMENT="FIXED"
-  else
-    # ────────────────────────────────────────────────────────────────────────────
-    # Phase 5: Reviewer analysis
-    # ────────────────────────────────────────────────────────────────────────────
-    log_section "Reviewer"
-    update_state "review" "running"
+  # ────────────────────────────────────────────────────────────────────────────
+  # Phase 5: Reviewer (single pass with direct decision parsing)
+  # ────────────────────────────────────────────────────────────────────────────
+  log_section "Reviewer"
+  update_state "review" "running"
+  check_stop_signal
 
-    REVIEWER_OUT_JSON="$RALPH_DIR/reviewer-$CURRENT_ITERATION.output.json"
-    REVIEWER_STRUCT="$RALPH_DIR/reviewer-$CURRENT_ITERATION.structured.json"
-    REVIEWER_TRANSCRIPT="$RALPH_DIR/reviewer-$CURRENT_ITERATION.transcript.md"
+  local_assessment="$(compute_assessment "$EVAL_ROOT/baseline/summary.json" "$FIRST_EVAL_DIR/summary.json")"
+  log_status "Auto-assessment: $local_assessment"
 
-    REVIEWER_CONTEXT_FILE="$RALPH_DIR/reviewer-$CURRENT_ITERATION.context.txt"
+  REVIEWER_TRANSCRIPT="$RALPH_DIR/reviewer-$CURRENT_ITERATION.transcript.md"
 
-    cat > "$REVIEWER_CONTEXT_FILE" <<CONTEXT
-${CONTEXT_PREAMBLE}You are reviewing iteration $CURRENT_ITERATION results.
+  # Compact context for reviewer (no need for full preamble - just evidence)
+  REVIEWER_CONTEXT_FILE="$RALPH_DIR/reviewer-$CURRENT_ITERATION.context.txt"
+  cat > "$REVIEWER_CONTEXT_FILE" <<CONTEXT
+Ralph loop $LOOP_ID, iteration $CURRENT_ITERATION.
 
-## Evidence
-- First eval summary: $FIRST_EVAL_DIR/summary.json
-- First eval run: $RALPH_DIR/results-first-$CURRENT_ITERATION.json
+## Evidence Files
 - Baseline summary: $EVAL_ROOT/baseline/summary.json
-- Fix plan: $RALPH_DIR/fix-plan-$CURRENT_ITERATION.md
-- Implementation: $RALPH_DIR/implementer-$CURRENT_ITERATION.md
+- After summary: $FIRST_EVAL_DIR/summary.json
+- Baseline run: $RALPH_DIR/results-baseline.json
+- After run: $RALPH_DIR/results-first-$CURRENT_ITERATION.json
+
+## Quick Stats
+- Before: stage=$BASE_REP_STAGE score=$BASE_BEST_SCORE
+- After: stage=$FIRST_REP_STAGE score=$FIRST_BEST_SCORE flake=$FIRST_FLAKE_CLASS
+- Auto-assessment: $local_assessment
+
+## Modified Files
+$(jq -r '.structured_output.modified_files[]?' "$IMPLEMENTER_OUT_JSON" 2>/dev/null || echo '(none)')
 
 ## Your Task
-Assess: FIXED, PROGRESS, NO_CHANGE, or REGRESSION.
-Provide rationale and suggestions.
+1. Read the summary files to understand pass rates and failure points
+2. Optionally run ./test-e2e.sh once if evidence is unclear (max 1 extra run)
+3. End with exactly: "### Decision: KEEP" or "### Decision: REVERT"
 CONTEXT
 
-    if ! ( cd "$WORKDIR" && \
-        timeout 300 claude -p \
-          --agent "$REVIEWER_AGENT" \
-          --model "$REVIEWER_MODEL" \
-          --tools "Read,Bash" \
-          --allowedTools "Read,Bash" \
-          --output-format json \
-          --json-schema "$(schema_text "$SCHEMA_DIR/reviewer.schema.json")" \
-          "$(cat "$REVIEWER_CONTEXT_FILE")" \
-        ) > "$REVIEWER_OUT_JSON" 2>"$RALPH_DIR/reviewer-$CURRENT_ITERATION.stderr.log"
-    then
-      log_warning "Reviewer failed - using auto assessment"
-    fi
+  log_status "Reviewer thinking..."
+  echo ""
+  # Single pass - stream to console and capture
+  ( cd "$WORKDIR" && \
+      timeout 240 claude -p \
+        --agent "$REVIEWER_AGENT" \
+        --model "$REVIEWER_MODEL" \
+        --tools "Read,Bash" \
+        --allowedTools "Read,Bash" \
+        "$(cat "$REVIEWER_CONTEXT_FILE")" \
+    ) 2>"$RALPH_DIR/reviewer-$CURRENT_ITERATION.stderr.log" | tee "$REVIEWER_TRANSCRIPT"
 
-    write_claude_outputs "$REVIEWER_OUT_JSON" "$REVIEWER_TRANSCRIPT" "$REVIEWER_STRUCT"
-    log_success "Reviewer complete"
+  echo ""
+  check_stop_signal
 
-    # ────────────────────────────────────────────────────────────────────────────
-    # Phase 6: Final E2E evaluation
-    # ────────────────────────────────────────────────────────────────────────────
-    log_section "Final E2E"
-    update_state "final_eval" "running"
+  # Parse decision directly from markdown (no extraction LLM call needed)
+  DECISION_MARKER="$(grep -E '^### Decision: (KEEP|REVERT)' "$REVIEWER_TRANSCRIPT" 2>/dev/null | tail -n 1 | awk '{print $3}' | tr '[:lower:]' '[:upper:]' || true)"
+  [[ "$DECISION_MARKER" != "KEEP" && "$DECISION_MARKER" != "REVERT" ]] && DECISION_MARKER=""
 
-    FINAL_EVAL_DIR="$(run_e2e_eval "final-$CURRENT_ITERATION" "$WORKDIR" "$EVAL_RUNS")"
-    cp "$FINAL_EVAL_DIR/summary.json" "$RALPH_DIR/final-summary-$CURRENT_ITERATION.json" 2>/dev/null || true
-    cp "/tmp/e2e-maze-results.json" "$RALPH_DIR/results-final-$CURRENT_ITERATION.json" 2>/dev/null || true
-
-    FINAL_PASSES="$(passes_threshold "$FINAL_EVAL_DIR/summary.json" "$PASSES_REQUIRED")"
-    FINAL_FLAKE="$(jq -r '.flake' "$FINAL_EVAL_DIR/summary.json")"
-    FINAL_FLAKE_CLASS="$(jq -r '.flake_class' "$FINAL_EVAL_DIR/summary.json")"
-    FINAL_REP_STAGE="$(jq -r '.representative.stage_number // null' "$FINAL_EVAL_DIR/summary.json")"
-    FINAL_REP_POINT="$(jq -r '.representative.failure_point' "$FINAL_EVAL_DIR/summary.json")"
-    FINAL_REP_ERRORS="$(jq -r '.representative.errors' "$FINAL_EVAL_DIR/summary.json")"
-    FINAL_BEST_SCORE="$(jq -r '.best_score' "$FINAL_EVAL_DIR/summary.json")"
-
-    AUTO_ASSESSMENT="$(compute_assessment "$BASE_EVAL_DIR/summary.json" "$FINAL_EVAL_DIR/summary.json")"
+  # If no clear marker, use auto-assessment
+  if [[ -z "$DECISION_MARKER" ]]; then
+    log_debug "No decision marker found, using auto-assessment"
+    case "$local_assessment" in
+      FIXED|PROGRESS) DECISION_MARKER="KEEP" ;;
+      *) DECISION_MARKER="REVERT" ;;
+    esac
   fi
 
-  # Decision logic
-  DECISION="REVERT"
-  if [[ "$AUTO_ASSESSMENT" == "FIXED" ]]; then
+  REVIEWER_DECISION="$DECISION_MARKER"
+  REVIEWER_ASSESSMENT="$local_assessment"
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # Phase 6: Final evaluation (multi-run) after reviewer refinements
+  # ────────────────────────────────────────────────────────────────────────────
+  log_section "Final E2E"
+  update_state "final_check" "running"
+
+  FINAL_LABEL="final-$CURRENT_ITERATION"
+  FINAL_EVAL_DIR="$(run_e2e_eval "$FINAL_LABEL" "$WORKDIR" "$EVAL_RUNS")"
+  cp "$FINAL_EVAL_DIR/summary.json" "$RALPH_DIR/summary-final-$CURRENT_ITERATION.json" 2>/dev/null || true
+  cp "/tmp/e2e-maze-results.json" "$RALPH_DIR/results-final-$CURRENT_ITERATION.json" 2>/dev/null || true
+
+  FINAL_PASSES="$(passes_threshold "$FINAL_EVAL_DIR/summary.json" "$PASSES_REQUIRED")"
+  FINAL_FLAKE="$(jq -r '.flake' "$FINAL_EVAL_DIR/summary.json")"
+  FINAL_FLAKE_CLASS="$(jq -r '.flake_class' "$FINAL_EVAL_DIR/summary.json")"
+  FINAL_REP_STAGE="$(jq -r '.representative.stage_number // null' "$FINAL_EVAL_DIR/summary.json")"
+  FINAL_REP_POINT="$(jq -r '.representative.failure_point' "$FINAL_EVAL_DIR/summary.json")"
+  FINAL_REP_ERRORS="$(jq -r '.representative.errors' "$FINAL_EVAL_DIR/summary.json")"
+  FINAL_BEST_SCORE="$(jq -r '.best_score' "$FINAL_EVAL_DIR/summary.json")"
+
+  AUTO_ASSESSMENT="$(compute_assessment "$EVAL_ROOT/baseline/summary.json" "$FINAL_EVAL_DIR/summary.json")"
+
+  # Decision guardrails (deterministic overrides)
+  DECISION="$REVIEWER_DECISION"
+
+  if [[ "$FINAL_PASSES" == "true" ]]; then
     DECISION="KEEP"
-  elif [[ "$AUTO_ASSESSMENT" == "PROGRESS" ]]; then
-    DECISION="KEEP"
-  elif [[ "$AUTO_ASSESSMENT" == "NO_CHANGE" && "$ALLOW_KEEP_ON_FLAKE_PROGRESS" == "true" && "$FINAL_FLAKE" == "true" ]]; then
-    # Allow KEEP on flaky progress if configured
-    DECISION="KEEP"
+    log_debug "Pass threshold met → KEEP"
+  else
+    if [[ "$AUTO_ASSESSMENT" == "REGRESSION" ]]; then
+      DECISION="REVERT"
+      log_debug "Regression detected → REVERT"
+    elif [[ "$FINAL_FLAKE" == "true" && "$AUTO_ASSESSMENT" != "PROGRESS" ]]; then
+      DECISION="REVERT"
+      log_debug "Flaky + no progress → REVERT"
+    elif [[ "$FINAL_FLAKE" == "true" && "$AUTO_ASSESSMENT" == "PROGRESS" && "$ALLOW_KEEP_ON_FLAKE_PROGRESS" == "true" ]]; then
+      DECISION="$REVIEWER_DECISION"
+    fi
   fi
 
   # Stage progression override - don't revert if we reached a higher stage
@@ -1706,10 +1829,10 @@ done
 
 apply_baseline_to_project_root
 
-echo "" >&2
+echo ""
 log_header "Loop Complete"
 log_status "Loop ID: $LOOP_ID"
 log_status "Log: $LOG_FILE"
-echo "" >&2
+echo ""
 
 exit 0

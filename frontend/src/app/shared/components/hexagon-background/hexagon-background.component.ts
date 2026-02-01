@@ -104,10 +104,10 @@ export class HexagonBackgroundComponent implements AfterViewInit, OnDestroy {
 
   // Colors matching your theme
   private colors = [
-    { stroke: 'rgba(88, 166, 255, 0.25)', glow: 'rgba(88, 166, 255, 0.15)' },
-    { stroke: 'rgba(88, 166, 255, 0.18)', glow: 'rgba(88, 166, 255, 0.1)' },
-    { stroke: 'rgba(212, 165, 116, 0.22)', glow: 'rgba(212, 165, 116, 0.12)' },
-    { stroke: 'rgba(212, 165, 116, 0.16)', glow: 'rgba(212, 165, 116, 0.08)' },
+    { stroke: 'rgba(88, 166, 255, 0.35)', glow: 'rgba(88, 166, 255, 0.2)' },
+    { stroke: 'rgba(88, 166, 255, 0.28)', glow: 'rgba(88, 166, 255, 0.15)' },
+    { stroke: 'rgba(212, 165, 116, 0.32)', glow: 'rgba(212, 165, 116, 0.18)' },
+    { stroke: 'rgba(212, 165, 116, 0.26)', glow: 'rgba(212, 165, 116, 0.14)' },
   ];
 
   ngAfterViewInit(): void {
@@ -402,8 +402,8 @@ export class HexagonBackgroundComponent implements AfterViewInit, OnDestroy {
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(currentX, currentY, 3, 0, Math.PI * 2);
-      ctx.fillStyle = color.replace(/[\d.]+\)$/, `${opacity * 0.8})`);
+      ctx.arc(currentX, currentY, 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = color.replace(/[\d.]+\)$/, `${opacity * 0.9})`);
       ctx.shadowColor = color.replace(/[\d.]+\)$/, '0.5)');
       ctx.shadowBlur = 10;
       ctx.fill();

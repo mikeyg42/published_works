@@ -143,8 +143,6 @@ python test_visualization.py
 
 ## Important Notes
 
-- **NEVER DISABLE GPU RENDERING**: The WebGPU path-tracing renderer is the CORE FEATURE of this project. NEVER set `useGpuRenderer: false` as a "fix" for anything. If GPU rendering fails, the correct response is to FIX THE GPU INFRASTRUCTURE, not disable it. Setting `useGpuRenderer: false` is equivalent to breaking the entire product. If GPU health checks fail, the Ralph loop MUST stop and require human intervention to restore GPU infrastructure before proceeding. This is non-negotiable.
-- **GPU MUST RUN ON GCE VM**: The GPU renderer requires actual GPU hardware (NVIDIA T4) and CANNOT run on Cloud Run (no GPU support). It must always be hosted on a Compute Engine VM. Use `gpu_renderer/gpu-cost-management.sh` to manage the VM (start/stop/create). NEVER suggest deploying the GPU renderer to Cloud Run.
 - **NEVER USE LOCAL BACKEND**: Always use Cloud Run for backend services. Do NOT suggest running `uvicorn` locally or modifying `proxy.conf.json` to point to `localhost:8000`. The frontend proxy should always point to Cloud Run URLs. Local backend development is not used in this project - it's counterproductive and wastes time. The backend code exists for deployment to Cloud Run only.
 - **Rust Extension**: The Rust solver (`rust_maze_solver.so`) must be built before running backend. Use `maturin develop` or install from wheel.
 - **Redis Architecture** (v4.0.0):

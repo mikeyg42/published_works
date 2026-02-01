@@ -29,8 +29,10 @@ mod claude_agent;
 #[cfg(feature = "ai-diagnosis")]
 mod ai_error_handler;
 mod types;
+mod geometry_builder;
 
 use crate::error_handling::{padded_bytes_per_row, unpad_rows, validate_format_features};
+use crate::geometry_builder::build_maze_geometry;
 use crate::animated_renderer::AnimatedPathTracer;
 use crate::material_loader::MaterialRegistry;
 use crate::cube_test::CubeTestRenderer;
@@ -107,6 +109,10 @@ pub struct Args {
     /// Render a simple rotating cube test (validates pipeline)
     #[arg(long)]
     pub cube_test: bool,
+
+    /// Debug mode: skip intro animation, center maze on frame 1, enforce angle constraints
+    #[arg(long)]
+    pub debug: bool,
 }
 
 impl Args {
@@ -124,6 +130,7 @@ impl Args {
             animated: true, // Enable animations for streaming
             test_materials: false,
             cube_test: false,
+            debug: false, // Debug mode off by default for streaming
         }
     }
 }
@@ -202,6 +209,7 @@ pub struct PathTracer {
     vertex_buffer: wgpu::Buffer,
     normal_buffer: wgpu::Buffer,
     material_buffer: wgpu::Buffer,
+    uv_buffer: wgpu::Buffer, // UV coordinates for texture mapping
 
     // Textures
     accumulation: [wgpu::Texture; 2], // RGBA32F ping-pong
@@ -393,6 +401,17 @@ impl PathTracer {
                     },
                     count: None,
                 },
+                // 7: UV buffer (read-only storage)
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
 
@@ -453,7 +472,7 @@ impl PathTracer {
         });
 
         // Minimal placeholder geometry (a single tri) — replaced by load_maze()
-        let (vertex_buffer, normal_buffer, material_buffer) =
+        let (vertex_buffer, normal_buffer, material_buffer, uv_buffer) =
             Self::create_placeholder_buffers(&device);
 
         // Ping-pong bind groups
@@ -468,6 +487,7 @@ impl PathTracer {
                 &vertex_buffer,
                 &normal_buffer,
                 &material_buffer,
+                &uv_buffer,
                 "BG 0",
             ),
             Self::make_compute_bg(
@@ -480,6 +500,7 @@ impl PathTracer {
                 &vertex_buffer,
                 &normal_buffer,
                 &material_buffer,
+                &uv_buffer,
                 "BG 1",
             ),
         ];
@@ -493,6 +514,7 @@ impl PathTracer {
             vertex_buffer,
             normal_buffer,
             material_buffer,
+            uv_buffer,
             accumulation,
             output,
             compute_bgs,
@@ -530,11 +552,13 @@ impl PathTracer {
 
     fn create_placeholder_buffers(
         device: &wgpu::Device,
-    ) -> (wgpu::Buffer, wgpu::Buffer, wgpu::Buffer) {
+    ) -> (wgpu::Buffer, wgpu::Buffer, wgpu::Buffer, wgpu::Buffer) {
         // One triangle facing +Z
         let vertices: [f32; 9] = [0.0, 1.0, 0.0, -1.0, -1.0, 0.0, 1.0, -1.0, 0.0];
         let normals: [f32; 9] = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0];
-        let materials: [f32; 6] = [0.8, 0.8, 0.8, 0.0, 0.5, 0.0];
+        // 7 floats: r, g, b, metalness, roughness, emissive, material_type
+        let materials: [f32; 7] = [0.8, 0.8, 0.8, 0.0, 0.5, 0.0, 0.0]; // material_type=0 (floor)
+        let uvs: [f32; 6] = [0.5, 0.0, 0.0, 1.0, 1.0, 1.0]; // 3 vertices * 2 components
 
         let vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Vertices"),
@@ -551,7 +575,12 @@ impl PathTracer {
             contents: bytemuck::cast_slice(&materials),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
-        (vb, nb, mb)
+        let ub = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("UVs"),
+            contents: bytemuck::cast_slice(&uvs),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        });
+        (vb, nb, mb, ub)
     }
 
     fn make_compute_bg(
@@ -564,6 +593,7 @@ impl PathTracer {
         vbuf: &wgpu::Buffer,
         nbuf: &wgpu::Buffer,
         mbuf: &wgpu::Buffer,
+        uvbuf: &wgpu::Buffer,
         label: &str,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -604,82 +634,110 @@ impl PathTracer {
                     binding: 6,
                     resource: mbuf.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: uvbuf.as_entire_binding(),
+                },
             ],
         })
     }
 
     pub fn load_maze(&mut self, maze: &MazeData) -> Result<()> {
-        // Very simple fan triangulation of each cell polygon.
-        // Replace with your mesh builder if needed — bindings stay the same.
-        let mut verts = Vec::<f32>::new();
-        let mut norms = Vec::<f32>::new();
-        let mut mats = Vec::<f32>::new();
+        // Use geometry builder for 3D geometry (floor + walls + caps + column)
+        let geometry = build_maze_geometry(maze);
 
-        for cell in &maze.cells {
-            let n = cell.vertices.len();
-            if n < 3 {
-                continue;
-            }
-            let c = [cell.center.x, cell.center.y, cell.center.z];
+        info!(
+            "Generated 3D geometry: {} floor, {} wall, {} cap, {} column triangles (total: {})",
+            geometry.floor_triangles, geometry.wall_triangles, geometry.cap_triangles,
+            geometry.column_triangles, geometry.total_triangles()
+        );
 
-            // Material based on cell type:
-            // Walls: Vibrant orange/gold (fully diffuse to show color clearly)
-            // Navigable: Dark matte
-            let material = if cell.is_wall {
-                // Bright orange-gold: albedo=(1.0, 0.6, 0.1), metallic=0, roughness=1.0, emissive=0
-                // Fully diffuse so the color is visible
-                [1.0, 0.6, 0.1, 0.0, 1.0, 0.0]
-            } else {
-                // Dark matte: albedo=(0.05, 0.05, 0.08), metallic=0, roughness=1.0, emissive=0
-                [0.05, 0.05, 0.08, 0.0, 1.0, 0.0]
-            };
-
-            // Fan triangulation: create n triangles from center to each edge
-            for i in 0..n {
-                let next = (i + 1) % n;
-                let a = c;
-                let b = [
-                    cell.vertices[i].x,
-                    cell.vertices[i].y,
-                    cell.vertices[i].z,
-                ];
-                let d = [
-                    cell.vertices[next].x,
-                    cell.vertices[next].y,
-                    cell.vertices[next].z,
-                ];
-                verts.extend_from_slice(&a);
-                verts.extend_from_slice(&b);
-                verts.extend_from_slice(&d);
-
-                // flat normal pointing up (+Y) for XZ plane geometry
-                norms.extend_from_slice(&[0.0, 1.0, 0.0]);
-                norms.extend_from_slice(&[0.0, 1.0, 0.0]);
-                norms.extend_from_slice(&[0.0, 1.0, 0.0]);
-
-                // Material for this triangle
-                mats.extend_from_slice(&material);
-            }
-        }
-
-        if verts.is_empty() {
+        if geometry.vertices.is_empty() {
             warn!("Maze produced no triangles; keeping placeholder triangle.");
             return Ok(());
         }
 
+        // Calculate bounding box from vertices to position camera
+        let vertices = &geometry.vertices;
+        let mut min_x = f32::MAX;
+        let mut max_x = f32::MIN;
+        let mut min_y = f32::MAX;
+        let mut max_y = f32::MIN;
+        let mut min_z = f32::MAX;
+        let mut max_z = f32::MIN;
+
+        for i in (0..vertices.len()).step_by(3) {
+            let x = vertices[i];
+            let y = vertices[i + 1];
+            let z = vertices[i + 2];
+            min_x = min_x.min(x);
+            max_x = max_x.max(x);
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+            min_z = min_z.min(z);
+            max_z = max_z.max(z);
+        }
+
+        let center_x = (min_x + max_x) / 2.0;
+        let center_y = (min_y + max_y) / 2.0;
+        let center_z = (min_z + max_z) / 2.0;
+        let extent_x = max_x - min_x;
+        let extent_y = max_y - min_y;
+        let extent_z = max_z - min_z;
+        let max_extent = extent_x.max(extent_y).max(extent_z);
+
+        // Position camera to see the full structure including column
+        // Camera at 45° angle, distance based on extent
+        let camera_distance = max_extent * 1.2;
+        let camera_angle = std::f32::consts::FRAC_PI_4; // 45 degrees
+
+        // Position camera to see both maze and column (offset from center)
+        let cam_y = center_y + camera_distance * camera_angle.sin();
+        let cam_horizontal = camera_distance * camera_angle.cos();
+        let cam_x = center_x + cam_horizontal * 0.7;
+        let cam_z = center_z + cam_horizontal * 0.7;
+
+        self.uniforms.camera_position = [cam_x, cam_y, cam_z];
+
+        // Look at center of geometry
+        let look_dir_x = center_x - cam_x;
+        let look_dir_y = center_y - cam_y;
+        let look_dir_z = center_z - cam_z;
+        let look_len = (look_dir_x * look_dir_x + look_dir_y * look_dir_y + look_dir_z * look_dir_z).sqrt();
+        self.uniforms.camera_direction = [
+            look_dir_x / look_len,
+            look_dir_y / look_len,
+            look_dir_z / look_len,
+        ];
+
+        // Up vector (world Y up)
+        self.uniforms.camera_up = [0.0, 1.0, 0.0];
+
+        info!(
+            "Camera: pos=({:.1}, {:.1}, {:.1}), looking at center=({:.1}, {:.1}, {:.1})",
+            cam_x, cam_y, cam_z, center_x, center_y, center_z
+        );
+
+        // Pass full 7-float materials (r, g, b, metallic, roughness, emissive, material_type)
+        // Material types: 0=floor, 1=wall, 2=cap, 3=column
         self.vertex_buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Maze Vertices"),
-            contents: bytemuck::cast_slice(&verts),
+            contents: bytemuck::cast_slice(&geometry.vertices),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
         self.normal_buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Maze Normals"),
-            contents: bytemuck::cast_slice(&norms),
+            contents: bytemuck::cast_slice(&geometry.normals),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
         self.material_buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Maze Materials"),
-            contents: bytemuck::cast_slice(&mats),
+            contents: bytemuck::cast_slice(&geometry.materials),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        });
+        self.uv_buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Maze UVs"),
+            contents: bytemuck::cast_slice(&geometry.uvs),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
 
@@ -695,6 +753,7 @@ impl PathTracer {
                 &self.vertex_buffer,
                 &self.normal_buffer,
                 &self.material_buffer,
+                &self.uv_buffer,
                 "BG 0 (maze)",
             ),
             Self::make_compute_bg(
@@ -707,6 +766,7 @@ impl PathTracer {
                 &self.vertex_buffer,
                 &self.normal_buffer,
                 &self.material_buffer,
+                &self.uv_buffer,
                 "BG 1 (maze)",
             ),
         ];
@@ -1161,14 +1221,20 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    if args.animated {
+    if args.animated || args.debug {
         // Three.js migration mode - animated path tracer with dynamic lighting
-        info!("Running in animated mode with Three.js lighting system");
+        // Debug mode also uses animated tracer but skips intro for rapid iteration
+        if args.debug {
+            info!("Running in DEBUG mode - maze centered on frame 1, intro skipped, angle constraints enforced");
+        } else {
+            info!("Running in animated mode with Three.js lighting system");
+        }
+
         let mut animated_tracer = AnimatedPathTracer::new(args.width, args.height).await?;
 
         // Load maze and initialize animation systems
         let maze = load_maze_data(&args).await?;
-        animated_tracer.initialize_with_maze(&maze)?;
+        animated_tracer.initialize_with_maze_and_mode(&maze, args.debug)?;
 
         // Create solution path data for animation
         let solution_paths = animated_tracer.create_solution_from_maze(&maze);
@@ -1177,44 +1243,61 @@ async fn main() -> Result<()> {
         let start = Instant::now();
         let mut frame_count = 0u32;
 
-        // Phase 1: Intro animation (5 seconds)
-        info!("Starting intro animation sequence...");
-        let intro_start = Instant::now();
-        while intro_start.elapsed().as_secs() < 5 {
-            animated_tracer.update_and_render()?;
-            frame_count += 1;
+        if args.debug {
+            // Debug mode: Skip intro, render immediately to sample target
+            info!("Debug mode: rendering {} samples with centered maze view...", args.samples);
+            while animated_tracer.get_sample_count() < args.samples {
+                animated_tracer.update_and_render()?;
+                frame_count += 1;
 
-            if frame_count % 30 == 0 {
-                info!("Intro animation running... ({:.1}s)", intro_start.elapsed().as_secs_f32());
+                if frame_count % 30 == 0 {
+                    let samples = animated_tracer.get_sample_count();
+                    let pct = (samples as f32 * 100.0) / (args.samples as f32);
+                    info!("Debug rendering progress: {}/{} samples ({:.1}%)", samples, args.samples, pct);
+                }
             }
-        }
+        } else {
+            // Normal animated mode with full intro sequence
+            // Phase 1: Intro animation (5 seconds)
+            info!("Starting intro animation sequence...");
+            let intro_start = Instant::now();
+            while intro_start.elapsed().as_secs() < 5 {
+                animated_tracer.update_and_render()?;
+                frame_count += 1;
 
-        // Phase 2: Transition to solving
-        info!("Finishing intro and transitioning to solving...");
-        animated_tracer.finish_intro_and_start_solving().await?;
+                if frame_count % 30 == 0 {
+                    info!("Intro animation running... ({:.1}s)", intro_start.elapsed().as_secs_f32());
+                }
+            }
 
-        // Phase 3: Solution animation
-        if !solution_paths.is_empty() {
-            info!("Animating solution paths...");
-            animated_tracer.animate_solution(solution_paths).await?;
-        }
+            // Phase 2: Transition to solving
+            info!("Finishing intro and transitioning to solving...");
+            animated_tracer.finish_intro_and_start_solving().await?;
 
-        // Phase 4: Continue rendering until sample target
-        info!("Continuing rendering to reach sample target...");
-        while animated_tracer.get_sample_count() < args.samples {
-            animated_tracer.update_and_render()?;
-            frame_count += 1;
+            // Phase 3: Solution animation
+            if !solution_paths.is_empty() {
+                info!("Animating solution paths...");
+                animated_tracer.animate_solution(solution_paths).await?;
+            }
 
-            if frame_count % 60 == 0 {
-                let samples = animated_tracer.get_sample_count();
-                let pct = (samples as f32 * 100.0) / (args.samples as f32);
-                info!("Animated rendering progress: {}/{} samples ({:.1}%)", samples, args.samples, pct);
+            // Phase 4: Continue rendering until sample target
+            info!("Continuing rendering to reach sample target...");
+            while animated_tracer.get_sample_count() < args.samples {
+                animated_tracer.update_and_render()?;
+                frame_count += 1;
+
+                if frame_count % 60 == 0 {
+                    let samples = animated_tracer.get_sample_count();
+                    let pct = (samples as f32 * 100.0) / (args.samples as f32);
+                    info!("Animated rendering progress: {}/{} samples ({:.1}%)", samples, args.samples, pct);
+                }
             }
         }
 
         let elapsed = start.elapsed();
         info!(
-            "Animated rendering complete: {} samples in {:?} ({:.1} samples/sec)",
+            "{} complete: {} samples in {:?} ({:.1} samples/sec)",
+            if args.debug { "Debug rendering" } else { "Animated rendering" },
             args.samples,
             elapsed,
             args.samples as f64 / elapsed.as_secs_f64()

@@ -75,6 +75,12 @@ impl AnimatedPathTracer {
 
     /// Initialize with maze data and start animation sequence
     pub fn initialize_with_maze(&mut self, maze: &MazeData) -> Result<()> {
+        self.initialize_with_maze_and_mode(maze, false)
+    }
+
+    /// Initialize with maze data, optionally in debug mode
+    /// Debug mode skips intro animation and centers maze immediately
+    pub fn initialize_with_maze_and_mode(&mut self, maze: &MazeData, debug_mode: bool) -> Result<()> {
         // Load maze into base tracer
         self.base_tracer.load_maze(maze)?;
 
@@ -82,16 +88,33 @@ impl AnimatedPathTracer {
             // Calculate maze center and radius for animation system
             let (center, radius) = self.calculate_maze_bounds(maze);
 
-            // Initialize animation orchestrator
-            self.orchestrator.initialize(center, radius)
-                .map_err(|e| anyhow::anyhow!("Failed to initialize animation orchestrator: {:?}", e))?;
+            if debug_mode {
+                // Debug mode: skip intro, center maze immediately with angle constraints
+                self.orchestrator.initialize_debug_mode(center, radius)
+                    .map_err(|e| anyhow::anyhow!("Failed to initialize animation orchestrator in debug mode: {:?}", e))?;
 
-            // Start intro sequence
-            self.orchestrator.start_intro_sequence()
-                .map_err(|e| anyhow::anyhow!("Failed to start intro sequence: {:?}", e))?;
+                // Update camera uniforms immediately so first frame shows centered maze
+                let (position, target, up) = self.orchestrator.get_camera_view();
+                self.update_camera_uniforms(position, target, up);
+
+                log::info!("Initialized in debug mode - maze centered, camera at {:?}", position);
+            } else {
+                // Normal mode: initialize and start intro sequence
+                self.orchestrator.initialize(center, radius)
+                    .map_err(|e| anyhow::anyhow!("Failed to initialize animation orchestrator: {:?}", e))?;
+
+                // Start intro sequence
+                self.orchestrator.start_intro_sequence()
+                    .map_err(|e| anyhow::anyhow!("Failed to start intro sequence: {:?}", e))?;
+            }
         }
 
         Ok(())
+    }
+
+    /// Check if in debug mode
+    pub fn is_debug_mode(&self) -> bool {
+        self.orchestrator.is_debug_mode()
     }
 
     /// Update animation systems and render frame

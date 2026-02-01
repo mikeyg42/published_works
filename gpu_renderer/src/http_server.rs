@@ -204,7 +204,15 @@ async fn handle_animation_stream(ws: WebSocket, state: ServerState) {
     let (mut ws_sender, mut ws_receiver) = ws.split();
     let (msg_tx, mut msg_rx) = mpsc::unbounded_channel::<WsMessage>();
     let (frame_tx, mut frame_rx) = mpsc::unbounded_channel::<Vec<u8>>();
-    let mut last_ping = std::time::Instant::now();
+
+    // Use atomic for ping timestamp sharing between tasks
+    let last_ping_ms = Arc::new(std::sync::atomic::AtomicU64::new(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64
+    ));
+    let last_ping_ms_sender = last_ping_ms.clone();
     let mut pending_frame: Option<Vec<u8>> = None;
 
     // Spawn WebSocket sender task (handles both frames and control messages)
@@ -239,7 +247,12 @@ async fn handle_animation_stream(ws: WebSocket, state: ServerState) {
 
                 // Check for ping timeout (30s = 2 missed pings)
                 _ = tokio::time::sleep(Duration::from_secs(30)) => {
-                    if last_ping.elapsed() > Duration::from_secs(30) {
+                    let last_ping = last_ping_ms_sender.load(std::sync::atomic::Ordering::Relaxed);
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis() as u64;
+                    if now.saturating_sub(last_ping) > 30_000 {
                         log::warn!("Animation stream ping timeout");
                         break; // Client disconnected
                     }
@@ -255,7 +268,11 @@ async fn handle_animation_stream(ws: WebSocket, state: ServerState) {
                 let text = msg.to_str().unwrap_or("");
                 if let Ok(ping_pong) = serde_json::from_str::<PingPong>(text) {
                     if ping_pong.r#type == "ping" {
-                        last_ping = std::time::Instant::now();
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_millis() as u64;
+                        last_ping_ms.store(now, std::sync::atomic::Ordering::Relaxed);
                         let pong = PingPong { r#type: "pong".to_string() };
                         if let Ok(pong_json) = serde_json::to_string(&pong) {
                             if msg_tx.send(WsMessage::Text(pong_json)).is_err() {
@@ -529,6 +546,8 @@ fn create_test_maze() -> MazeData {
                 center: Point3 { x, y, z },
                 is_wall,
                 vertices,
+                component_id: None,
+                wall_edges: None,
             });
 
             id_to_index.insert(id, cell_index);
@@ -685,6 +704,8 @@ fn transform_backend_maze(backend: &BackendMazeRequest) -> Result<MazeData> {
             center: Point3 { x, y, z },
             is_wall: false, // No walls in adjacency list representation
             vertices,
+            component_id: None,
+            wall_edges: None,
         });
 
         id_to_index.insert(id.clone(), cell_index);
@@ -1232,6 +1253,7 @@ async fn process_render_task(
             animated: false,
             test_materials: false,
             cube_test: false,
+            debug: false,
         };
 
         // Create renderer
