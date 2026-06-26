@@ -54,9 +54,10 @@ export const PROJECTS: PortfolioProject[] = [
   {
     id: 'adhd-clock',
     title: 'ADHD Focus Clock',
-    description: 'Python desktop app converting a secondary monitor into a bold digital clock with periodic attention alerts.',
-    longDescription: 'A lightweight Python application designed for individuals with ADHD, transforming a small secondary monitor into a high-visibility digital clock. Features configurable timed alerts that flash red every 15 minutes as time-awareness reminders, customizable appearance settings, and minimal resource usage. Distributed with pre-compiled macOS ARM64 binaries.',
-    technologies: ['Python', 'Tkinter', 'Desktop App'],
+    description: 'PyQt5 desktop app that turns a tiny second monitor into an oversized clock with configurable time-awareness cues.',
+    longDescription: 'A personal ADHD-friendly time-awareness tool built for a small secondary display. The app parks itself on an extended monitor when available, auto-scales a high-visibility custom font, supports 12-hour and 24-hour modes, and provides configurable visual flash reminders with optional hourly audio and animated text cues. Appearance, flash cadence, audio file, and volume are adjustable through a PyQt settings dialog, and the app can be packaged as a macOS bundle with PyInstaller.',
+    technologies: ['Python', 'PyQt5', 'Qt Multimedia', 'PyInstaller', 'Desktop App'],
+    imageUrl: '/assets/projects/adhd-clock-main.png',
     githubUrl: 'https://github.com/mikeyg42/adhd_clock',
     featured: true
   },
