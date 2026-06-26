@@ -65,10 +65,15 @@
       <article
         *ngFor="let project of featuredProjects; let i = index"
         class="project-card"
+        [class.has-image]="project.imageUrl"
         [class.card-large]="i === 0"
         (click)="toggleProject(project.id)"
         [class.expanded]="expandedProject === project.id"
       >
+        <div *ngIf="project.imageUrl" class="card-image">
+          <img [src]="project.imageUrl" [alt]="project.title + ' screenshot'" loading="lazy">
+        </div>
+
         <div class="card-header">
           <div class="card-number">{{ (i + 1).toString().padStart(2, '0') }}</div>
           <h3 class="card-title">{{ project.title }}</h3>

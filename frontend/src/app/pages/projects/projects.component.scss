@@ -297,6 +297,11 @@
   transition: all 0.4s cubic-bezier(0.23, 1, 0.32, 1);
   border: 1px solid transparent;
 
+  &.has-image {
+    padding-top: 0;
+    overflow: hidden;
+  }
+
   // Left accent bar
   &::before {
     content: '';
@@ -341,6 +346,21 @@
     &::before {
       opacity: 1;
     }
+  }
+}
+
+.card-image {
+  width: calc(100% + 4rem);
+  margin: 0 -2rem 1.5rem;
+  aspect-ratio: 16 / 9;
+  background: #0b0f14;
+  overflow: hidden;
+
+  img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: contain;
   }
 }
 
